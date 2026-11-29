@@ -1,4 +1,4 @@
-package grid
+package grid_test
 
 import (
 	"fmt"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/gravitton/assert"
 	geom "github.com/gravitton/geometry"
+	. "github.com/gravitton/grid"
 )
 
 func TestSquare_Constructor(t *testing.T) {
@@ -433,14 +434,14 @@ func TestSquare_Sector(t *testing.T) {
 				}
 			})
 			t.Run("as many turns as directions is the range but s, each ring from the index opposite", func(t *testing.T) {
-				full := testSquare.Sector(4, geom.DirectionRight, movement.neighborsLen(), movement)
+				full := testSquare.Sector(4, geom.DirectionRight, len(movement.Directions()), movement)
 
 				assertRegion(t, Reg(full...), Reg(testSquare.Range(4, movement)...).Difference(Reg(testSquare.Point())))
 				assert.Equal(t, full[0], testSquare.Neighbor(geom.DirectionLeft).Point())
 				assert.Equal(t, testSquare.Sector(4, geom.DirectionRight, 99, movement), full)
 			})
 			t.Run("widens with its turns", func(t *testing.T) {
-				for turns := range movement.neighborsLen() {
+				for turns := range len(movement.Directions()) {
 					narrow, wide := Reg(testSquare.Sector(5, geom.DirectionDown, turns, movement)...), Reg(testSquare.Sector(5, geom.DirectionDown, turns+1, movement)...)
 
 					assert.True(t, wide.Encloses(narrow), strconv.Itoa(turns)+": ")

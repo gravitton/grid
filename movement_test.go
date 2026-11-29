@@ -1,4 +1,4 @@
-package grid
+package grid_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/gravitton/assert"
 	geom "github.com/gravitton/geometry"
+	. "github.com/gravitton/grid"
 )
 
 func TestMovements(t *testing.T) {

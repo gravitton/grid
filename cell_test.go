@@ -1,4 +1,4 @@
-package grid
+package grid_test
 
 import (
 	"fmt"
@@ -9,6 +9,7 @@ import (
 	"github.com/gravitton/container"
 	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/geometry/geomtest"
+	. "github.com/gravitton/grid"
 )
 
 func TestCell_Index(t *testing.T) {

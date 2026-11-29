@@ -1,4 +1,4 @@
-package grid
+package grid_test
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 
 	"github.com/gravitton/assert"
 	geom "github.com/gravitton/geometry"
+	. "github.com/gravitton/grid"
 )
 
 func TestRegion_Constructor(t *testing.T) {

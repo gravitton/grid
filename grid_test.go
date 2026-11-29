@@ -1,4 +1,4 @@
-package grid
+package grid_test
 
 import (
 	"encoding/json"
@@ -15,6 +15,7 @@ import (
 	"github.com/gravitton/container"
 	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/geometry/geomtest"
+	. "github.com/gravitton/grid"
 )
 
 func TestNewRect(t *testing.T) {
