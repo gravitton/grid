@@ -24,7 +24,6 @@ var figures = []figure{
 	{"cheap-steps", cheapSteps},
 	{"fields", fields},
 	{"regions", regions},
-	{"region-order", regionOrder},
 	{"squares", squares},
 	{"hex-layout", hexLayout},
 }
@@ -467,28 +466,6 @@ func regions(t theme) []*panel {
 	border.region(g.Border(region), t.accent)
 
 	return []*panel{components, grow, shrink, border}
-}
-
-func regionOrder(t theme) []*panel {
-	g, m := paint(cardinal, 38,
-		".......",
-		".o..o..",
-		".o..oo.",
-		"..o....",
-		".oo.o..",
-	)
-	region := m.region('o')
-
-	p := backdrop(t, g, "r.All()")
-	p.note = "by column, then by row"
-	i := 0
-	for index := range region.All() {
-		p.cell(index, t.accentSoft)
-		p.label(index, strconv.Itoa(i), t.ink)
-		i++
-	}
-
-	return []*panel{p}
 }
 
 func drawOrder(t theme) []*panel {

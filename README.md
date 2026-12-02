@@ -511,14 +511,6 @@ g.Border(r)      // the 25 cells of r with a neighbor outside it, around the hol
 
 A region is walked in the same order whatever order it was built in, by column and then by row:
 
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/region-order-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/region-order-light.svg">
-  <img alt="Nine cells of a region, numbered 0 to 8 in the order its iterator yields them: down each column in turn, from the leftmost column to the rightmost" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/region-order-light.svg">
-</picture>
-</p>
-
 ```go
 r := grid.Reg(geom.Pt(4, 4), geom.Pt(1, 1), geom.Pt(5, 2), geom.Pt(2, 3), geom.Pt(1, 4),
 	geom.Pt(4, 1), geom.Pt(2, 4), geom.Pt(1, 2), geom.Pt(4, 2))
