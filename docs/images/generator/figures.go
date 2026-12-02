@@ -961,7 +961,7 @@ func chunks(t theme, movement grid.Movement) []*panel {
 
 func tiling(t theme, caption string, movement grid.Movement) *panel {
 	p := newPanel(t, cardinal(geom.Sz(11, 11), 24), caption)
-	fills := [4]string{t.cell, t.coolSoft, t.leafSoft, t.accentSoft}
+	fills := [4]string{t.accentSoft, t.coolSoft, t.leafSoft, t.sectors[5]}
 	for cell := range p.grid.All() {
 		chunk := grid.Square(cell.Index()).Chunk(2, movement)
 		p.cell(cell.Index(), fills[geom.FloorMod(chunk.X, 2)+2*geom.FloorMod(chunk.Y, 2)])
