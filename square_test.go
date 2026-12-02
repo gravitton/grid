@@ -2,6 +2,7 @@ package grid_test
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"testing"
@@ -13,6 +14,81 @@ import (
 
 func TestSquare_Constructor(t *testing.T) {
 	assert.Equal(t, Sq(3, -2).Point(), geom.Pt(3, -2))
+}
+
+func TestSqFromChunkIndex(t *testing.T) {
+	t.Run("the squares of the numbering", func(t *testing.T) {
+		assert.Equal(t, SqFromChunkIndex(3, 1, MovementCardinal), Sq(0, 1))
+		assert.Equal(t, SqFromChunkIndex(2, 1, MovementCardinal), Sq(0, -1))
+		assert.Equal(t, SqFromChunkIndex(5, 1, MovementDiagonal), Sq(-1, 1))
+		assert.Equal(t, SqFromChunkIndex(0, 3, MovementDiagonal), Sq(0, 0))
+	})
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("undoes ChunkIndex within the range", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, index := range Sq(0, 0).Range(radius, movement) {
+						square := Square(index)
+						assert.Equal(t, SqFromChunkIndex(square.ChunkIndex(radius, movement), radius, movement), square, strconv.Itoa(radius)+" "+index.String()+": ")
+					}
+				}
+			})
+			t.Run("wraps an index outside the range", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					area := RangeLen(radius, movement)
+					for index := range area {
+						for _, turns := range []int{-3, -1, 1, 4} {
+							assert.Equal(t, SqFromChunkIndex(index+turns*area, radius, movement), SqFromChunkIndex(index, radius, movement), strconv.Itoa(radius)+" "+strconv.Itoa(index)+": ")
+						}
+					}
+				}
+			})
+			t.Run("wraps the largest indices", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					area := RangeLen(radius, movement)
+					for _, index := range []int{math.MaxInt, math.MinInt} {
+						assert.Equal(t, SqFromChunkIndex(index, radius, movement), SqFromChunkIndex(geom.FloorMod(index, area), radius, movement), strconv.Itoa(radius)+" "+strconv.Itoa(index)+": ")
+					}
+				}
+			})
+		})
+	}
+	t.Run("panics for a negative radius", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = SqFromChunkIndex(0, -1, MovementCardinal)
+		}, ErrNegativeChunkRadius)
+	})
+	t.Run("panics for a movement outside the constants", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = SqFromChunkIndex(0, 1, MovementNone)
+		}, ErrUnknownMovement)
+	})
+}
+
+func TestParseSquare(t *testing.T) {
+	t.Run("the form String prints", func(t *testing.T) {
+		square, err := ParseSquare("(3,-2)")
+		assert.NoError(t, err)
+		assert.Equal(t, square, testSquare)
+	})
+	t.Run("rejects fractional values", func(t *testing.T) {
+		_, err := ParseSquare("(1.5,2)")
+		assert.ErrorContains(t, err, "grid: invalid square")
+		assert.ErrorIs(t, err, strconv.ErrSyntax)
+	})
+	t.Run("malformed input", func(t *testing.T) {
+		for _, s := range []string{"", "()", "(1)", "(1,2,3)", "1,2", "(1,2", "1,2)", "( 1,2)", "(1, 2)"} {
+			_, err := ParseSquare(s)
+			assert.ErrorContains(t, err, "grid: invalid square", s+": ")
+		}
+	})
+	t.Run("round-trips with String", func(t *testing.T) {
+		for _, index := range testSquare.Spiral(2, MovementDiagonal) {
+			square, err := ParseSquare(Square(index).String())
+			assert.NoError(t, err)
+			assert.Equal(t, square, Square(index))
+		}
+	})
 }
 
 func TestRangeLen(t *testing.T) {
@@ -72,6 +148,19 @@ func TestSectorLen(t *testing.T) {
 	})
 }
 
+func TestSquare_Length(t *testing.T) {
+	t.Run("is the distance from the origin", func(t *testing.T) {
+		for _, movement := range Movements() {
+			assert.Equal(t, testSquare.Length(movement), Sq(0, 0).DistanceTo(testSquare.Point(), movement), movement.String()+": ")
+		}
+	})
+	t.Run("panics for a movement outside the constants", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkInt = testSquare.Length(MovementNone)
+		}, ErrUnknownMovement)
+	})
+}
+
 func TestSquare_Turn(t *testing.T) {
 	t.Run("a quarter turn is clockwise on a screen", func(t *testing.T) {
 		assert.Equal(t, Sq(1, 0).Turn(1), Sq(0, 1))
@@ -128,6 +217,239 @@ func TestSquare_ReflectY(t *testing.T) {
 	})
 	t.Run("both reflections are a half turn", func(t *testing.T) {
 		assert.Equal(t, testSquare.ReflectX().ReflectY(), testSquare.Turn(2))
+	})
+}
+
+func TestSquare_Chunk(t *testing.T) {
+	t.Run("the chunks of the tiling", func(t *testing.T) {
+		assert.Equal(t, Sq(2, 1).Chunk(1, MovementCardinal), Sq(1, 0))
+		assert.Equal(t, Sq(2, 0).Chunk(1, MovementCardinal), Sq(1, 0))
+		assert.Equal(t, Sq(-1, 2).Chunk(1, MovementCardinal), Sq(0, 1))
+		assert.Equal(t, Sq(2, -2).Chunk(1, MovementDiagonal), Sq(1, -1))
+		assert.Equal(t, Sq(-3, 4).Chunk(2, MovementDiagonal), Sq(-1, 1))
+	})
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("zero radius is s itself", func(t *testing.T) {
+				for _, index := range testSquare.Spiral(3, movement) {
+					assert.Equal(t, Square(index).Chunk(0, movement), Square(index), index.String()+": ")
+				}
+			})
+			t.Run("a chunk holds exactly the range around its center", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, chunk := range testSquare.Spiral(2, movement) {
+						center := Square(chunk).ChunkCenter(radius, movement)
+						for _, index := range center.Spiral(radius+1, movement) {
+							assert.Equal(t, Square(index).Chunk(radius, movement) == Square(chunk), center.DistanceTo(index, movement) <= radius, strconv.Itoa(radius)+" "+index.String()+": ")
+						}
+					}
+				}
+			})
+			t.Run("turns with s", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, index := range testSquare.Spiral(12, movement) {
+						for steps := range 4 {
+							assert.Equal(t, Square(index).Turn(steps).Chunk(radius, movement), Square(index).Chunk(radius, movement).Turn(steps), strconv.Itoa(radius)+" "+index.String()+": ")
+						}
+					}
+				}
+			})
+			t.Run("far from the origin", func(t *testing.T) {
+				far := Sq(-1000000, 999999)
+				for _, radius := range testChunkRadii {
+					center, local := far.Chunk(radius, movement).ChunkCenter(radius, movement), far.ChunkLocal(radius, movement)
+
+					assert.Equal(t, Sq(center.X+local.X, center.Y+local.Y), far, strconv.Itoa(radius)+": ")
+					assert.LessOrEqual(t, local.Length(movement), radius, strconv.Itoa(radius)+": ")
+				}
+			})
+		})
+	}
+	t.Run("panics for a negative radius", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = testSquare.Chunk(-1, MovementCardinal)
+		}, ErrNegativeChunkRadius)
+	})
+	t.Run("panics for a movement outside the constants", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = testSquare.Chunk(1, MovementNone)
+		}, ErrUnknownMovement)
+	})
+}
+
+func BenchmarkSquare_Chunk(b *testing.B) {
+	for b.Loop() {
+		sinkSquare = testSquare.Chunk(8, MovementCardinal)
+	}
+}
+
+func FuzzSquare_Chunk(f *testing.F) {
+	f.Add(0, 0, 0, false)
+	f.Add(2, 1, 1, false)
+	f.Add(-1000000, 999999, 9, true)
+
+	f.Fuzz(func(t *testing.T, x, y, radius int, diagonal bool) {
+		if max(geom.Abs(x), geom.Abs(y)) > 1e6 || radius < 0 || radius > 100 {
+			t.Skip()
+		}
+
+		movement := MovementCardinal
+		if diagonal {
+			movement = MovementDiagonal
+		}
+
+		square := Sq(x, y)
+		chunk := square.Chunk(radius, movement)
+		message := square.String() + " in " + strconv.Itoa(radius) + " " + movement.String() + ": "
+		assert.LessOrEqual(t, chunk.ChunkCenter(radius, movement).DistanceTo(square.Point(), movement), radius, message)
+		for _, neighbor := range chunk.Neighbors(movement) {
+			assert.Greater(t, Square(neighbor).ChunkCenter(radius, movement).DistanceTo(square.Point(), movement), radius, message)
+		}
+	})
+}
+
+func TestSquare_ChunkCenter(t *testing.T) {
+	t.Run("the centers of the tiling", func(t *testing.T) {
+		assert.Equal(t, Sq(1, 0).ChunkCenter(1, MovementCardinal), Sq(2, 1))
+		assert.Equal(t, Sq(0, 1).ChunkCenter(2, MovementCardinal), Sq(-2, 3))
+		assert.Equal(t, Sq(1, -1).ChunkCenter(1, MovementDiagonal), Sq(3, -3))
+	})
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("zero radius is s itself", func(t *testing.T) {
+				for _, index := range testSquare.Spiral(3, movement) {
+					assert.Equal(t, Square(index).ChunkCenter(0, movement), Square(index), index.String()+": ")
+				}
+			})
+			t.Run("undone by Chunk", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, chunk := range testSquare.Spiral(6, movement) {
+						assert.Equal(t, Square(chunk).ChunkCenter(radius, movement).Chunk(radius, movement), Square(chunk), strconv.Itoa(radius)+" "+chunk.String()+": ")
+					}
+				}
+			})
+			t.Run("neighboring chunks have centers 2r+1 apart", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, neighbor := range testSquare.Neighbors(movement) {
+						assert.Equal(t, testSquare.ChunkCenter(radius, movement).DistanceTo(Square(neighbor).ChunkCenter(radius, movement).Point(), movement), 2*radius+1, strconv.Itoa(radius)+" "+neighbor.String()+": ")
+					}
+				}
+			})
+		})
+	}
+	t.Run("panics for a negative radius", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = testSquare.ChunkCenter(-1, MovementDiagonal)
+		}, ErrNegativeChunkRadius)
+	})
+	t.Run("panics for a movement outside the constants", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = testSquare.ChunkCenter(1, MovementNone)
+		}, ErrUnknownMovement)
+	})
+}
+
+func TestSquare_ChunkLocal(t *testing.T) {
+	t.Run("the local squares of the tiling", func(t *testing.T) {
+		assert.Equal(t, Sq(2, 0).ChunkLocal(1, MovementCardinal), Sq(0, -1))
+		assert.Equal(t, Sq(2, -2).ChunkLocal(1, MovementDiagonal), Sq(-1, 1))
+	})
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("zero radius is the origin", func(t *testing.T) {
+				for _, index := range testSquare.Spiral(3, movement) {
+					assert.Equal(t, Square(index).ChunkLocal(0, movement), Sq(0, 0), index.String()+": ")
+				}
+			})
+			t.Run("added to the center of the chunk is s", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, index := range testSquare.Spiral(12, movement) {
+						center, local := Square(index).Chunk(radius, movement).ChunkCenter(radius, movement), Square(index).ChunkLocal(radius, movement)
+
+						assert.Equal(t, geom.Pt(center.X+local.X, center.Y+local.Y), index, strconv.Itoa(radius)+" "+index.String()+": ")
+					}
+				}
+			})
+			t.Run("keeps a square within the range", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, index := range Sq(0, 0).Range(radius, movement) {
+						assert.Equal(t, Square(index).ChunkLocal(radius, movement), Square(index), strconv.Itoa(radius)+" "+index.String()+": ")
+					}
+				}
+			})
+			t.Run("wraps every chunk onto the range once", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, chunk := range testSquare.Spiral(2, movement) {
+						local := make([]Index, 0, RangeLen(radius, movement))
+						for _, index := range Square(chunk).ChunkCenter(radius, movement).Range(radius, movement) {
+							local = append(local, Square(index).ChunkLocal(radius, movement).Point())
+						}
+
+						assertRegion(t, Reg(local...), Reg(Sq(0, 0).Range(radius, movement)...), strconv.Itoa(radius)+" "+chunk.String()+": ")
+						assert.Length(t, local, RangeLen(radius, movement))
+					}
+				}
+			})
+		})
+	}
+	t.Run("panics for a negative radius", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkSquare = testSquare.ChunkLocal(-1, MovementCardinal)
+		}, ErrNegativeChunkRadius)
+	})
+}
+
+func TestSquare_ChunkIndex(t *testing.T) {
+	t.Run("the indices of the numbering", func(t *testing.T) {
+		assert.Equal(t, Sq(1, 0).ChunkIndex(1, MovementCardinal), 1)
+		assert.Equal(t, Sq(0, 1).ChunkIndex(1, MovementCardinal), 3)
+		assert.Equal(t, Sq(-1, 0).ChunkIndex(1, MovementCardinal), 4)
+		assert.Equal(t, Sq(2, -2).ChunkIndex(1, MovementDiagonal), 5)
+	})
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("zero at the center", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, chunk := range testSquare.Spiral(2, movement) {
+						assert.Equal(t, Square(chunk).ChunkCenter(radius, movement).ChunkIndex(radius, movement), 0, strconv.Itoa(radius)+" "+chunk.String()+": ")
+					}
+				}
+			})
+			t.Run("the index of ChunkLocal", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					for _, index := range testSquare.Spiral(12, movement) {
+						square := Square(index)
+						assert.Equal(t, square.ChunkIndex(radius, movement), square.ChunkLocal(radius, movement).ChunkIndex(radius, movement), strconv.Itoa(radius)+" "+index.String()+": ")
+					}
+				}
+			})
+			t.Run("numbers every chunk from zero once", func(t *testing.T) {
+				for _, radius := range testChunkRadii {
+					want := make([]int, RangeLen(radius, movement))
+					for index := range want {
+						want[index] = index
+					}
+					for _, chunk := range testSquare.Spiral(2, movement) {
+						indices := make([]int, 0, RangeLen(radius, movement))
+						for _, index := range Square(chunk).ChunkCenter(radius, movement).Range(radius, movement) {
+							indices = append(indices, Square(index).ChunkIndex(radius, movement))
+						}
+						slices.Sort(indices)
+						assert.Equal(t, indices, want, strconv.Itoa(radius)+" "+chunk.String()+": ")
+					}
+				}
+			})
+		})
+	}
+	t.Run("panics for a negative radius", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkInt = testSquare.ChunkIndex(-1, MovementCardinal)
+		}, ErrNegativeChunkRadius)
+	})
+	t.Run("panics for a movement outside the constants", func(t *testing.T) {
+		assert.PanicsWith(t, func() {
+			sinkInt = testSquare.ChunkIndex(1, MovementNone)
+		}, ErrUnknownMovement)
 	})
 }
 
@@ -401,6 +723,128 @@ func TestSquare_SpiralSeq(t *testing.T) {
 	}
 }
 
+func TestSquare_Circle(t *testing.T) {
+	t.Run("a negative radius is nil", func(t *testing.T) {
+		assert.Nil(t, testSquare.Circle(-0.5))
+	})
+	t.Run("a radius under one is s", func(t *testing.T) {
+		for _, radius := range []float64{0, 0.5, 0.99} {
+			assert.Equal(t, testSquare.Circle(radius), []Index{testSquare.Point()}, strconv.FormatFloat(radius, 'g', -1, 64)+": ")
+		}
+	})
+	t.Run("radius one is the cardinal range and the computed distance of a corner the diagonal one", func(t *testing.T) {
+		assert.Equal(t, testSquare.Circle(1), testSquare.Range(1, MovementCardinal))
+		assert.Equal(t, testSquare.Circle(math.Sqrt(2)), testSquare.Range(1, MovementDiagonal))
+	})
+	t.Run("holds exactly the indices within the radius", func(t *testing.T) {
+		for _, radius := range testCircleRadii {
+			assert.Equal(t, testSquare.Circle(radius), circleOf(testSquare, radius), strconv.FormatFloat(radius, 'g', -1, 64)+": ")
+		}
+	})
+	t.Run("lies between the cardinal range of the radius and the diagonal one", func(t *testing.T) {
+		for _, radius := range testCircleRadii {
+			circle := Reg(testSquare.Circle(radius)...)
+			message := strconv.FormatFloat(radius, 'g', -1, 64) + ": "
+
+			assert.True(t, circle.Encloses(Reg(testSquare.Range(int(radius), MovementCardinal)...)), message)
+			assert.True(t, Reg(testSquare.Range(int(radius), MovementDiagonal)...).Encloses(circle), message)
+		}
+	})
+	t.Run("the same under every quarter-turn and reflection about s", func(t *testing.T) {
+		for _, radius := range testCircleRadii {
+			circle := Reg(testSquare.Circle(radius)...)
+			for steps := range 4 {
+				var turned, reflected []Index
+				for _, index := range circle.Elements() {
+					turned = append(turned, Square(index).TurnAround(testSquare.Point(), steps).Point())
+					reflected = append(reflected, geom.Pt(index.X, 2*testSquare.Y-index.Y))
+				}
+
+				assertRegion(t, Reg(turned...), circle, strconv.FormatFloat(radius, 'g', -1, 64)+" by "+strconv.Itoa(steps)+": ")
+				assertRegion(t, Reg(reflected...), circle, strconv.FormatFloat(radius, 'g', -1, 64)+": ")
+			}
+		}
+	})
+	t.Run("is in the order of a region", func(t *testing.T) {
+		assert.True(t, slices.IsSortedFunc(testSquare.Circle(6.5), Index.Compare))
+	})
+	t.Run("panics for a non-finite radius", func(t *testing.T) {
+		for _, radius := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			assert.PanicsWith(t, func() {
+				sinkPoints = testSquare.Circle(radius)
+			}, geom.ErrNonFinite)
+		}
+	})
+	t.Run("allocates once, at its length", func(t *testing.T) {
+		for _, radius := range testCircleRadii {
+			circle := testSquare.Circle(radius)
+			assert.Equal(t, cap(circle), len(circle), strconv.FormatFloat(radius, 'g', -1, 64)+": ")
+		}
+		assert.Allocates(t, func() {
+			sinkPoints = testSquare.Circle(6.5)
+		}, 1)
+	})
+}
+
+func BenchmarkSquare_Circle(b *testing.B) {
+	for b.Loop() {
+		sinkPoints = testSquare.Circle(10.5)
+	}
+}
+
+func FuzzSquare_Circle(f *testing.F) {
+	f.Add(0, 0, 0.0)
+	f.Add(3, -2, 6.5)
+	f.Add(40, -17, 1.4142135623730951)
+	f.Add(-1000000, 999999, 23.9)
+
+	f.Fuzz(func(t *testing.T, x, y int, radius float64) {
+		if max(geom.Abs(x), geom.Abs(y)) > 1e6 || !geom.IsFinite(radius) || radius < -1 || radius > 30 {
+			t.Skip()
+		}
+
+		center := Sq(x, y)
+		assert.Equal(t, center.Circle(radius), circleOf(center, radius), center.String()+" within "+strconv.FormatFloat(radius, 'g', -1, 64)+": ")
+	})
+}
+
+func TestSquare_CircleSeq(t *testing.T) {
+	t.Run("yields what Circle returns", func(t *testing.T) {
+		for _, radius := range testCircleRadii {
+			assert.Equal(t, slices.Collect(testSquare.CircleSeq(radius)), testSquare.Circle(radius), strconv.FormatFloat(radius, 'g', -1, 64)+": ")
+		}
+	})
+	t.Run("yields nothing for a negative radius", func(t *testing.T) {
+		assert.Length(t, slices.Collect(testSquare.CircleSeq(-0.5)), 0)
+	})
+	t.Run("stops at the break wherever it comes", func(t *testing.T) {
+		for stop := 1; stop <= len(testSquare.Circle(2.5)); stop++ {
+			count := 0
+			for range testSquare.CircleSeq(2.5) {
+				count++
+				if count == stop {
+					break
+				}
+			}
+
+			assert.Equal(t, count, stop)
+		}
+	})
+	t.Run("panics for a non-finite radius when the walk starts", func(t *testing.T) {
+		walk := testSquare.CircleSeq(math.NaN())
+		assert.PanicsWith(t, func() {
+			sinkPoints = slices.Collect(walk)
+		}, geom.ErrNonFinite)
+	})
+	t.Run("allocates nothing into a buffer with room", func(t *testing.T) {
+		buffer := make([]Index, 0, 256)
+
+		assert.Allocates(t, func() {
+			sinkPoints = slices.AppendSeq(buffer[:0], testSquare.CircleSeq(6.5))
+		}, 0)
+	})
+}
+
 func TestSquare_Sector(t *testing.T) {
 	for _, movement := range Movements() {
 		t.Run(movement.String(), func(t *testing.T) {
@@ -520,6 +964,46 @@ func TestSquare_SectorSeq(t *testing.T) {
 				}, 0)
 			})
 		})
+	}
+}
+
+func TestSquare_SectorContains(t *testing.T) {
+	t.Run("the indices of the cone", func(t *testing.T) {
+		assert.True(t, Sq(0, 0).SectorContains(2, geom.DirectionRight, 1, MovementCardinal, geom.Pt(1, -1)))
+		assert.True(t, Sq(0, 0).SectorContains(2, geom.DirectionRight, 1, MovementCardinal, geom.Pt(2, 0)))
+		assert.False(t, Sq(0, 0).SectorContains(2, geom.DirectionRight, 1, MovementCardinal, geom.Pt(2, 1)))
+		assert.True(t, Sq(0, 0).SectorContains(2, geom.DirectionDownRight, 1, MovementDiagonal, geom.Pt(2, 1)))
+		assert.False(t, Sq(0, 0).SectorContains(2, geom.DirectionDownRight, 1, MovementDiagonal, geom.Pt(2, 0)))
+	})
+	t.Run("leaves s out", func(t *testing.T) {
+		assert.False(t, testSquare.SectorContains(3, geom.DirectionUp, 8, MovementDiagonal, testSquare.Point()))
+	})
+	t.Run("agrees with Sector", func(t *testing.T) {
+		all := geom.Directions()
+		directions := append(all[:], geom.DirectionNone)
+		for _, movement := range []Movement{MovementCardinal, MovementDiagonal, MovementNone} {
+			for radius := -1; radius <= 6; radius++ {
+				for turns := -1; turns <= 9; turns++ {
+					for _, direction := range directions {
+						sector := testSquare.Sector(radius, direction, turns, movement)
+						for _, index := range testSquare.Range(max(radius, 0)+1, MovementDiagonal) {
+							assert.Equal(t, testSquare.SectorContains(radius, direction, turns, movement, index), slices.Contains(sector, index), movement.String()+" "+strconv.Itoa(radius)+" "+strconv.Itoa(turns)+" "+direction.String()+" at "+index.String()+": ")
+						}
+					}
+				}
+			}
+		}
+	})
+	t.Run("allocates nothing", func(t *testing.T) {
+		assert.Allocates(t, func() {
+			sinkBool = testSquare.SectorContains(9, geom.DirectionUpLeft, 3, MovementDiagonal, geom.Pt(-2, -9))
+		}, 0)
+	})
+}
+
+func BenchmarkSquare_SectorContains(b *testing.B) {
+	for b.Loop() {
+		sinkBool = testSquare.SectorContains(9, geom.DirectionUpLeft, 3, MovementDiagonal, geom.Pt(-2, -9))
 	}
 }
 
@@ -844,6 +1328,146 @@ func TestSquare_FieldOfViewSeq(t *testing.T) {
 	}
 }
 
+func TestSquare_FieldOfViewSector(t *testing.T) {
+	center := Sq(5, 5)
+	every := func(index Index) bool {
+		return (index.X*7+index.Y*13)%5 == 2
+	}
+
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("a nil blocked is Sector", func(t *testing.T) {
+				assert.Equal(t, center.FieldOfViewSector(4, geom.DirectionDown, 2, movement, nil), center.Sector(4, geom.DirectionDown, 2, movement))
+			})
+			t.Run("is exactly the indices of Sector HasLineOfSight sees", func(t *testing.T) {
+				for turns := range 9 {
+					for _, direction := range movement.Directions() {
+						expected := []Index{}
+						for _, index := range center.Sector(5, direction, turns, movement) {
+							if center.HasLineOfSight(index, every) {
+								expected = append(expected, index)
+							}
+						}
+
+						assert.Equal(t, center.FieldOfViewSector(5, direction, turns, movement, every), expected, direction.String()+" "+strconv.Itoa(turns)+": ")
+					}
+				}
+			})
+			t.Run("is the part of FieldOfView in the sector", func(t *testing.T) {
+				var expected []Index
+				for _, index := range center.FieldOfView(5, movement, every) {
+					if center.SectorContains(5, geom.DirectionUp, 2, movement, index) {
+						expected = append(expected, index)
+					}
+				}
+
+				assertRegion(t, Reg(center.FieldOfViewSector(5, geom.DirectionUp, 2, movement, every)...), Reg(expected...))
+			})
+			t.Run("asks about every index at most once and never about s", func(t *testing.T) {
+				asked := map[Index]int{}
+				center.FieldOfViewSector(5, geom.DirectionLeft, 2, movement, func(index Index) bool {
+					asked[index]++
+
+					return every(index)
+				})
+
+				assert.Equal(t, asked[center.Point()], 0)
+
+				for index, times := range asked {
+					assert.Equal(t, times, 1, index.String()+": ")
+				}
+			})
+			t.Run("is nil where Sector is", func(t *testing.T) {
+				assert.Nil(t, center.FieldOfViewSector(0, geom.DirectionUp, 2, movement, every))
+				assert.Nil(t, center.FieldOfViewSector(3, geom.DirectionUp, -1, movement, every))
+				assert.Nil(t, center.FieldOfViewSector(3, geom.DirectionNone, 2, movement, every))
+			})
+			t.Run("allocates once more for what it asked where something can block", func(t *testing.T) {
+				assert.Allocates(t, func() {
+					sinkPoints = center.FieldOfViewSector(3, geom.DirectionUp, 2, movement, every)
+				}, 2)
+			})
+			t.Run("allocates once, at its length, where nothing blocks", func(t *testing.T) {
+				assert.Equal(t, cap(center.FieldOfViewSector(3, geom.DirectionUp, 2, movement, nil)), SectorLen(3, 2, movement))
+				assert.Allocates(t, func() {
+					sinkPoints = center.FieldOfViewSector(3, geom.DirectionUp, 2, movement, nil)
+				}, 1)
+			})
+		})
+	}
+}
+
+func BenchmarkSquare_FieldOfViewSector(b *testing.B) {
+	blocked := func(index Index) bool {
+		return (index.X*7+index.Y*13)%5 == 2
+	}
+
+	for b.Loop() {
+		sinkPoints = Sq(0, 0).FieldOfViewSector(20, geom.DirectionUp, 2, MovementDiagonal, blocked)
+	}
+}
+
+func TestSquare_FieldOfViewSectorSeq(t *testing.T) {
+	blocked := func(index Index) bool {
+		return (index.X*7+index.Y*13)%5 == 2
+	}
+
+	for _, movement := range Movements() {
+		t.Run(movement.String(), func(t *testing.T) {
+			t.Run("yields what FieldOfViewSector returns", func(t *testing.T) {
+				assert.Equal(t, slices.Collect(Sq(5, 5).FieldOfViewSectorSeq(4, geom.DirectionRight, 3, movement, blocked)), Sq(5, 5).FieldOfViewSector(4, geom.DirectionRight, 3, movement, blocked))
+			})
+			t.Run("yields nothing, asks about nothing and allocates nothing where Sector is nil", func(t *testing.T) {
+				for _, test := range []struct {
+					name      string
+					radius    int
+					direction geom.Direction
+					turns     int
+				}{
+					{"a radius under one", 0, geom.DirectionRight, 3},
+					{"negative turns", 4, geom.DirectionRight, -1},
+					{"a direction not of the movement", 4, geom.DirectionNone, 3},
+				} {
+					t.Run(test.name, func(t *testing.T) {
+						asked := 0
+						walk := Sq(5, 5).FieldOfViewSectorSeq(test.radius, test.direction, test.turns, movement, func(Index) bool {
+							asked++
+
+							return false
+						})
+
+						assert.Length(t, slices.Collect(walk), 0)
+						assert.Equal(t, asked, 0)
+						assert.Allocates(t, func() {
+							for index := range walk {
+								sinkPoint = index
+							}
+						}, 0)
+					})
+				}
+			})
+		})
+	}
+	t.Run("asks about nothing past the first index where it is stopped there", func(t *testing.T) {
+		asked, needed := 0, 0
+		for range Sq(5, 5).FieldOfViewSectorSeq(40, geom.DirectionUpRight, 0, MovementDiagonal, func(Index) bool {
+			asked++
+
+			return false
+		}) {
+			break
+		}
+		Sq(5, 5).HasLineOfSight(geom.Pt(6, 4), func(Index) bool {
+			needed++
+
+			return false
+		})
+
+		assert.Greater(t, needed, 0)
+		assert.Equal(t, asked, needed)
+	})
+}
+
 func TestSquare_Point(t *testing.T) {
 	assert.Equal(t, Sq(3, -2).Point(), geom.Pt(3, -2))
 }
@@ -854,19 +1478,113 @@ func TestSquare_String(t *testing.T) {
 }
 
 func ExampleSquare() {
-	s := Sq(5, 5)
+	s := Sq(2, -1)
+	square, err := ParseSquare("(2,-1)")
 
-	fmt.Println(s.Neighbor(geom.DirectionUp), s.DistanceTo(geom.Pt(8, 1), MovementCardinal))
-	fmt.Println(s.Ring(1, MovementCardinal))
-	fmt.Println(s.LineTo(geom.Pt(8, 6), MovementDiagonal))
-	fmt.Println(s.HasLineOfSight(geom.Pt(8, 5), blockedBy([]Index{geom.Pt(6, 5)})))
-	fmt.Println(s.Turn(1), s.ReflectX())
+	fmt.Println(s.Point(), s.Length(MovementCardinal), s.Length(MovementDiagonal))
+	fmt.Println(s.String(), square, err)
 	// Output:
-	// (5,4) 7
-	// [(6,5) (5,6) (4,5) (5,4)]
-	// [(5,5) (6,5) (7,6) (8,6)]
+	// (2,-1) 3 2
+	// (2,-1) (2,-1) <nil>
+}
+
+func ExampleSquare_Turn() {
+	a, b := Sq(3, -1), geom.Pt(1, 0)
+
+	fmt.Println(a.Turn(1), a.TurnAround(b, 1), a.ReflectX(), a.ReflectY())
+	// Output:
+	// (1,3) (2,2) (3,1) (-3,-1)
+}
+
+func ExampleSquare_Chunk() {
+	a := Sq(5, 2)
+
+	for _, movement := range Movements() {
+		c := a.Chunk(2, movement)
+		fmt.Println(c, c.ChunkCenter(2, movement), a.ChunkLocal(2, movement), a.ChunkIndex(2, movement), SqFromChunkIndex(a.ChunkIndex(2, movement), 2, movement))
+	}
+	// Output:
+	// (1,0) (3,2) (2,0) 2 (2,0)
+	// (1,0) (5,0) (0,2) 10 (0,2)
+}
+
+func ExampleSquare_Neighbors() {
+	s, a := Sq(0, 0), geom.Pt(2, -1)
+
+	fmt.Println(s.Neighbors(MovementCardinal), len(s.Neighbors(MovementDiagonal)), s.Neighbor(geom.DirectionUp))
+	fmt.Println(s.DirectionTo(a, MovementCardinal), s.DirectionTo(a, MovementDiagonal))
+	// Output:
+	// [(1,0) (0,1) (-1,0) (0,-1)] 8 (0,-1)
+	// Right UpRight
+}
+
+func ExampleSquare_Range() {
+	s, a := Sq(0, 0), Sq(-3, 2)
+
+	fmt.Println(len(s.Range(2, MovementCardinal)), len(s.Range(2, MovementDiagonal)), len(s.Ring(2, MovementDiagonal)), len(s.Spiral(2, MovementCardinal)))
+	fmt.Println(len(a.LineTo(geom.Pt(3, -1), MovementCardinal)), RangeLen(2, MovementDiagonal))
+	// Output:
+	// 13 25 16 13
+	// 10 25
+}
+
+func ExampleSquare_Circle() {
+	s := Sq(0, 0)
+
+	fmt.Println(len(s.Circle(math.Sqrt2)), len(s.Circle(2)), len(s.Circle(3.5)))
+	// Output:
+	// 9 13 37
+}
+
+func ExampleSquare_Sector() {
+	s := Sq(0, 0)
+
+	fmt.Println(len(s.Sector(3, geom.DirectionUp, 1, MovementCardinal)), len(s.Sector(3, geom.DirectionUp, 1, MovementDiagonal)), len(s.Sector(3, geom.DirectionUp, 2, MovementDiagonal)), SectorLen(3, 1, MovementCardinal))
+	fmt.Println(s.SectorContains(3, geom.DirectionUp, 1, MovementCardinal, geom.Pt(1, -2)))
+	// Output:
+	// 7 7 15 7
+	// true
+}
+
+func ExampleSquare_HasLineOfSight() {
+	a, b := Sq(0, 0), geom.Pt(3, 3)
+
+	fmt.Println(a.HasLineOfSight(b, blockedBy([]Index{geom.Pt(1, 1)})))
+	fmt.Println(a.HasLineOfSight(b, blockedBy([]Index{geom.Pt(1, 0)})))
+	fmt.Println(a.HasLineOfSight(b, blockedBy([]Index{geom.Pt(1, 0), geom.Pt(0, 1)})))
+	fmt.Println(a.LineTo(geom.Pt(3, 1), MovementDiagonal), a.HasLineOfSight(geom.Pt(3, 1), blockedBy([]Index{geom.Pt(2, 0), geom.Pt(1, 1)})))
+	fmt.Println(a.LineTo(geom.Pt(2, 2), MovementCardinal), a.HasLineOfSight(geom.Pt(2, 2), blockedBy([]Index{geom.Pt(0, 1)})))
+	// Output:
 	// false
-	// (-5,5) (5,-5)
+	// true
+	// false
+	// [(0,0) (1,0) (2,1) (3,1)] false
+	// [(0,0) (0,1) (1,1) (1,2) (2,2)] true
+}
+
+func ExampleSquare_FieldOfView() {
+	s := Sq(0, 0)
+	walls := blockedBy([]Index{geom.Pt(-2, -2), geom.Pt(-1, -2), geom.Pt(2, -3), geom.Pt(3, 0), geom.Pt(2, 1), geom.Pt(2, 2), geom.Pt(-3, 1), geom.Pt(-1, 3)})
+
+	fmt.Println(len(s.FieldOfView(5, MovementCardinal, walls)), len(s.FieldOfView(5, MovementDiagonal, walls)))
+	fmt.Println(len(s.FieldOfViewSector(5, geom.DirectionUp, 2, MovementDiagonal, walls)), SectorLen(5, 2, MovementDiagonal))
+	// Output:
+	// 51 84
+	// 21 35
+}
+
+func ExampleSquare_Point() {
+	a, b := Sq(2, -1), geom.Pt(-1, 2)
+
+	fmt.Println(a.Point().Add(b.Vector()), a.Point().Subtract(b), a.Point().Multiply(2), a.Point().Multiply(-1))
+	fmt.Println(a.DistanceTo(b, MovementCardinal), a.DistanceTo(b, MovementDiagonal))
+	fmt.Println(MovementCardinal.Directions(), len(MovementDiagonal.Directions()), MovementCardinal.Offset(geom.DirectionUp), MovementCardinal.Contains(geom.DirectionUpRight))
+	fmt.Println(geom.DirectionUp.Turn(2), geom.DirectionFromAngle(math.Pi))
+	// Output:
+	// (1,1) ⟨3,-3⟩ (4,-2) (-2,1)
+	// 6 3
+	// [Right Down Left Up] 8 ⟨0,-1⟩ false
+	// Right Left
 }
 
 func blockedBy(indices []Index) func(Index) bool {
@@ -875,4 +1593,30 @@ func blockedBy(indices []Index) func(Index) bool {
 	}
 }
 
-var testSquare = Sq(3, -2)
+// circleOf returns the indices within radius of the center, by the squared distance of each to the
+// center against the radius, over the box the radius reaches.
+func circleOf(center Square, radius float64) []Index {
+	if radius < 0 {
+		return nil
+	}
+
+	var circle []Index
+	reach := int(radius) + 1
+	for x := -reach; x <= reach; x++ {
+		for y := -reach; y <= reach; y++ {
+			if math.Sqrt(float64(x*x+y*y)) <= radius {
+				circle = append(circle, geom.Pt(center.X+x, center.Y+y))
+			}
+		}
+	}
+
+	return circle
+}
+
+var (
+	sinkSquare Square
+
+	testSquare      = Sq(3, -2)
+	testChunkRadii  = []int{0, 1, 2, 5}
+	testCircleRadii = []float64{0, 0.5, 1, 1.5, math.Sqrt(2), 2, 2.5, 3, 4.25, 5, 6.5, 7, 9.9}
+)

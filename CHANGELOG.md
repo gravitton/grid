@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 ## [Unreleased](https://github.com/gravitton/grid/compare/v1.6.1...main)
 
 ### Added
+- `Square.Chunk`, `ChunkCenter`, `ChunkLocal` and `ChunkIndex` return the chunk of a given radius holding a square under a movement, the center of a chunk, a square relative to the center of its chunk, and its index within the chunk, below `RangeLen` of the radius, and `SqFromChunkIndex` the square of an index, for chunked and wrap-around maps, exact in integers; a negative radius panics with an error wrapping `ErrNegativeChunkRadius`, and a movement outside the constants with one wrapping `ErrUnknownMovement`
+- `Square.Circle` and `CircleSeq` return the indices whose centers lie within a Euclidean radius, border included, in the order of a region; a NaN or infinite radius panics
+- `Square.SectorContains` reports whether an index is in a sector without walking it
+- `Square.FieldOfViewSector` and `FieldOfViewSectorSeq` return the indices of a sector a square sees, asking `blocked` only about what a line to one of them passes
+- `Square.Length` returns the number of steps from the origin under a movement
+- `ParseSquare` returns the square in the form `String` prints
 - `Grid.CoverSegment` and `CoverRay` return the cells a segment or a ray of the world crosses, in order along it and clipped to the grid, and `CoverSegmentSeq` and `CoverRaySeq` walk them
 
 ### Changed

@@ -1,6 +1,7 @@
 package grid
 
 import (
+	"fmt"
 	"iter"
 	"math"
 	"slices"
@@ -16,6 +17,31 @@ type Square geom.Point[int]
 // Sq is shorthand for Square{x, y}.
 func Sq(x, y int) Square {
 	return Square{X: x, Y: y}
+}
+
+// SqFromChunkIndex returns the square within radius of the origin under the movement whose
+// ChunkIndex is index, so it undoes ChunkIndex on a square ChunkLocal returns. An index outside
+// [0, RangeLen(radius, movement)) wraps into it. It panics for a negative radius and for a
+// movement outside the constants.
+func SqFromChunkIndex(index, radius int, movement Movement) Square {
+	if radius < 0 {
+		panic(fmt.Errorf("%w %d", ErrNegativeChunkRadius, radius))
+	}
+
+	side, slot := 2*radius+1, geom.FloorMod(index, RangeLen(radius, movement))
+
+	return Square{X: slot % side, Y: slot / side}.ChunkLocal(radius, movement)
+}
+
+// ParseSquare returns the square in the form String prints, and an error for any other string.
+// Each coordinate is an integer geom.Parse accepts; a fractional one is an error, not rounded.
+func ParseSquare(s string) (Square, error) {
+	point, err := geom.ParsePoint[int](s)
+	if err != nil {
+		return Square{}, fmt.Errorf("grid: invalid square: %w", err)
+	}
+
+	return Square(point), nil
 }
 
 // RangeLen returns the length of Square.Range and Square.Spiral for the radius under the movement
@@ -66,6 +92,12 @@ func SectorLen(radius, turns int, movement Movement) int {
 	return length
 }
 
+// Length returns the number of steps from the origin to s under the movement. It panics for a
+// movement outside the constants.
+func (s Square) Length(movement Movement) int {
+	return movement.Distance(geom.Point[int]{}, s.Point())
+}
+
 // Turn returns s turned about the origin by steps quarter-turns of increasing angle; negative
 // steps go the other way.
 func (s Square) Turn(steps int) Square {
@@ -97,6 +129,83 @@ func (s Square) ReflectX() Square {
 // ReflectY returns s reflected across the y-axis, its column negated.
 func (s Square) ReflectY() Square {
 	return Square{X: -s.X, Y: s.Y}
+}
+
+// Chunk returns the chunk of radius holding s under the movement, as a square of the coarser grid
+// that tiles this one with the ranges of radius around the centers ChunkCenter returns. Every
+// square lies in exactly one chunk, and a zero radius returns s itself. It panics for a negative
+// radius and for a movement outside the constants.
+func (s Square) Chunk(radius int, movement Movement) Square {
+	if radius < 0 {
+		panic(fmt.Errorf("%w %d", ErrNegativeChunkRadius, radius))
+	}
+
+	switch movement {
+	case MovementCardinal:
+		area := RangeLen(radius, movement)
+		x, y := (radius+1)*s.X+radius*s.Y, (radius+1)*s.Y-radius*s.X
+
+		return Square{X: geom.FloorDiv(2*x+area, 2*area), Y: geom.FloorDiv(2*y+area, 2*area)}
+	case MovementDiagonal:
+		side := 2*radius + 1
+
+		return Square{X: geom.FloorDiv(s.X+radius, side), Y: geom.FloorDiv(s.Y+radius, side)}
+	default:
+		panic(movement.unknown())
+	}
+}
+
+// ChunkCenter returns the center of the chunk s stands for in the coarser grid of radius under the
+// movement, as a square of this grid, so Chunk of the result is s. The centers are the sums of
+// whole multiples of (r+1, r) and its quarter-turn under MovementCardinal, and of (2r+1, 0) and its
+// quarter-turn under MovementDiagonal, and a zero radius returns s itself. It panics for a negative
+// radius and for a movement outside the constants.
+func (s Square) ChunkCenter(radius int, movement Movement) Square {
+	if radius < 0 {
+		panic(fmt.Errorf("%w %d", ErrNegativeChunkRadius, radius))
+	}
+
+	switch movement {
+	case MovementCardinal:
+		return Square{X: s.X*(radius+1) - s.Y*radius, Y: s.X*radius + s.Y*(radius+1)}
+	case MovementDiagonal:
+		side := 2*radius + 1
+
+		return Square{X: s.X * side, Y: s.Y * side}
+	default:
+		panic(movement.unknown())
+	}
+}
+
+// ChunkLocal returns s relative to the center of its chunk of radius under the movement, a square
+// within radius of the origin, so it wraps a square into the range of a map that wraps around. It
+// panics for a negative radius and for a movement outside the constants.
+func (s Square) ChunkLocal(radius int, movement Movement) Square {
+	center := s.Chunk(radius, movement).ChunkCenter(radius, movement)
+
+	return Square{X: s.X - center.X, Y: s.Y - center.Y}
+}
+
+// ChunkIndex returns the index of s within its chunk of radius under the movement, in
+// [0, RangeLen(radius, movement)) and zero at the center, every square of a chunk a different one,
+// so a chunk or a map that wraps around stores its squares in a slice of RangeLen(radius,
+// movement). It is the same for every square with the same ChunkLocal. It panics for a negative
+// radius and for a movement outside the constants.
+func (s Square) ChunkIndex(radius int, movement Movement) int {
+	if radius < 0 {
+		panic(fmt.Errorf("%w %d", ErrNegativeChunkRadius, radius))
+	}
+
+	side := 2*radius + 1
+
+	switch movement {
+	case MovementCardinal:
+		return geom.FloorMod(s.X+side*s.Y, RangeLen(radius, movement))
+	case MovementDiagonal:
+		return geom.FloorMod(s.X, side) + side*geom.FloorMod(s.Y, side)
+	default:
+		panic(movement.unknown())
+	}
 }
 
 // Neighbor returns the index one step from s in the direction, and s itself for
@@ -240,6 +349,48 @@ func (s Square) spiral(radius int, movement Movement, yield func(Index) bool) bo
 	return true
 }
 
+// Circle returns the indices whose centers lie within radius of the center of s, s included, in
+// the order of a region. The radius is Euclidean, in the units where neighbors across an edge are
+// one apart, and an index is in when the square root of its squared distance, as math.Sqrt rounds
+// it, is at most the radius. It returns nil for a negative radius, and panics for a NaN or
+// infinite one.
+func (s Square) Circle(radius float64) []Index {
+	limit := circleLimit(radius)
+	if limit < 0 {
+		return nil
+	}
+
+	return slices.AppendSeq(make([]Index, 0, circleLen(limit)), s.CircleSeq(radius))
+}
+
+// CircleSeq returns an iterator over the indices of Circle, in the same order. It panics for a
+// NaN or infinite radius when the walk starts.
+func (s Square) CircleSeq(radius float64) iter.Seq[Index] {
+	return func(yield func(Index) bool) {
+		s.circle(radius, yield)
+	}
+}
+
+// circle yields the indices of Circle column by column and reports whether it yielded them all.
+func (s Square) circle(radius float64, yield func(Index) bool) bool {
+	limit := circleLimit(radius)
+	if limit < 0 {
+		return true
+	}
+
+	width := circleReach(limit, 0)
+	for x := -width; x <= width; x++ {
+		reach := circleReach(limit, x)
+		for y := -reach; y <= reach; y++ {
+			if !yield(geom.Pt(s.X+x, s.Y+y)) {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
 // Sector returns the indices within radius of s and within turns steps between the directions of
 // the movement about the direction, half of them either side, both borders included, ring by ring
 // outward, by increasing angle in each ring. Zero turns is the ray along the direction, and as
@@ -270,11 +421,7 @@ func (s Square) sector(radius int, direction geom.Direction, turns int, movement
 		return true
 	}
 
-	corners, count := movement.corners(), movement.neighborsLen()
-	axis := 0
-	for corners[axis] != direction.Offset[int]() {
-		axis++
-	}
+	corners, count, axis := movement.corners(), movement.neighborsLen(), movement.side(direction)
 
 	turns = min(turns, count)
 	for ring := 1; ring <= radius; ring++ {
@@ -296,6 +443,91 @@ func (s Square) sector(radius int, direction geom.Direction, turns int, movement
 	}
 
 	return true
+}
+
+// SectorContains reports whether the index is in Sector of the same radius, direction, turns and
+// movement, without walking it.
+func (s Square) SectorContains(radius int, direction geom.Direction, turns int, movement Movement, index Index) bool {
+	if turns < 0 || !movement.Contains(direction) {
+		return false
+	}
+
+	ring := s.DistanceTo(index, movement)
+	if ring < 1 || ring > radius {
+		return false
+	}
+
+	count := movement.neighborsLen()
+	length, offset := count*ring, Square{X: index.X - s.X, Y: index.Y - s.Y}
+	from := geom.FloorMod(offset.alongRing(ring, movement)-movement.side(direction)*ring, length)
+
+	return min(from, length-from) <= min(turns, count)*ring/2
+}
+
+// alongRing returns how many steps of Ring from the index to the right of the origin the offset s
+// lies, s being at radius ring under the movement, one of the constants.
+func (s Square) alongRing(ring int, movement Movement) int {
+	if movement == MovementCardinal {
+		switch {
+		case s.X > 0 && s.Y >= 0:
+			return s.Y
+		case s.Y > 0:
+			return ring - s.X
+		case s.X < 0:
+			return 2*ring - s.Y
+		default:
+			return 3*ring + s.X
+		}
+	}
+
+	switch {
+	case s.X == ring && s.Y >= 0:
+		return s.Y
+	case s.Y == ring:
+		return 2*ring - s.X
+	case s.X == -ring:
+		return 4*ring - s.Y
+	case s.Y == -ring:
+		return 6*ring + s.X
+	default:
+		return 8*ring + s.Y
+	}
+}
+
+// circleLimit returns the largest squared distance an index of Circle may have, x²+y² of its
+// offset, and -1 for a negative radius. One below the rounded square of the radius is surely
+// within it, so the search only climbs to the rounded square root Circle promises.
+func circleLimit(radius float64) int {
+	if !geom.IsFinite(radius) {
+		panic(fmt.Errorf("grid: %w %v", geom.ErrNonFinite, radius))
+	}
+	if radius < 0 {
+		return -1
+	}
+
+	limit := max(int(radius*radius)-1, 0)
+	for math.Sqrt(float64(limit+1)) <= radius {
+		limit++
+	}
+
+	return limit
+}
+
+// circleLen returns the length of Circle for the limit of circleLimit, column by column.
+func circleLen(limit int) int {
+	length := 0
+	width := circleReach(limit, 0)
+	for x := -width; x <= width; x++ {
+		length += 2*circleReach(limit, x) + 1
+	}
+
+	return length
+}
+
+// circleReach returns the largest |y| of the offsets in column x within the limit, the integer
+// square root of limit-x². The square root of an integer this small floors exactly.
+func circleReach(limit, x int) int {
+	return int(math.Sqrt(float64(limit - x*x)))
 }
 
 // DistanceTo returns the number of steps from s to the index under the movement: the Manhattan
@@ -420,6 +652,25 @@ func (s Square) FieldOfViewSeq(radius int, movement Movement, blocked func(Index
 	}
 }
 
+// FieldOfViewSector returns the indices of Sector that HasLineOfSight sees past the indices blocked
+// reports, in that order, asking it about each index at most once. It returns nil where Sector
+// does.
+func (s Square) FieldOfViewSector(radius int, direction geom.Direction, turns int, movement Movement, blocked func(Index) bool) []Index {
+	if radius < 1 || turns < 0 || !movement.Contains(direction) {
+		return nil
+	}
+
+	return slices.AppendSeq(make([]Index, 0, SectorLen(radius, turns, movement)), s.FieldOfViewSectorSeq(radius, direction, turns, movement, blocked))
+}
+
+// FieldOfViewSectorSeq returns an iterator over the indices of FieldOfViewSector, in the same
+// order.
+func (s Square) FieldOfViewSectorSeq(radius int, direction geom.Direction, turns int, movement Movement, blocked func(Index) bool) iter.Seq[Index] {
+	return func(yield func(Index) bool) {
+		s.fieldOfViewSector(radius, direction, turns, movement, blocked, yield)
+	}
+}
+
 // fieldOfView yields the indices of Spiral s sees as it walks them, asking about an index the
 // first time a line passes it, and reports whether it yielded them all.
 func (s Square) fieldOfView(radius int, movement Movement, blocked func(Index) bool, yield func(Index) bool) bool {
@@ -430,6 +681,20 @@ func (s Square) fieldOfView(radius int, movement Movement, blocked func(Index) b
 	memo := newSightMemo(s.Point(), radius, blocked)
 
 	return s.spiral(radius, movement, func(index Index) bool {
+		return !s.hasLineOfSight(index, memo.has) || yield(index)
+	})
+}
+
+// fieldOfViewSector yields the indices of Sector s sees as it walks them, asking about an index
+// the first time a line passes it, and reports whether it yielded them all.
+func (s Square) fieldOfViewSector(radius int, direction geom.Direction, turns int, movement Movement, blocked func(Index) bool, yield func(Index) bool) bool {
+	if blocked == nil || radius < 1 || turns < 0 || !movement.Contains(direction) {
+		return s.sector(radius, direction, turns, movement, yield)
+	}
+
+	memo := newSightMemo(s.Point(), radius, blocked)
+
+	return s.sector(radius, direction, turns, movement, func(index Index) bool {
 		return !s.hasLineOfSight(index, memo.has) || yield(index)
 	})
 }

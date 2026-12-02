@@ -582,50 +582,20 @@ err = json.Unmarshal(data, &loaded) // the same grid; what no constructor builds
 
 ### Squares
 
-`grid.Square` is to a square grid what `hex.Hex` is to a hexagonal one: an index with the lattice
-queries `geom.Point` does not have, with no grid around it. A method whose answer depends on which
-cells are adjacent takes the `Movement`.
-
-<p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/squares-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/squares-light.svg">
-  <img alt="The sector of radius 3 toward up around a square, numbered ring by ring, a quarter-turn wide with cardinal movement and an eighth-turn wide with diagonal movement; and a square turned around another in four quarter-turns" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/squares-light.svg">
-</picture>
-</p>
+The lattice math of squares is `Square`'s, the counterpart of a `hex.Hex`, walked through in
+[docs/squares.md](docs/squares.md): neighbors, ranges, circles, chunks, sectors, lines and sight,
+with no grid around them. An index of a square grid is one already, with no system between them:
 
 ```go
-s, a := grid.Sq(3, 3), geom.Pt(5, 2) // a square and the index it is asked about
+g := grid.NewRect[Tile](size, grid.RectCellScale(32))
 
-s.Neighbor(geom.DirectionUp)                            // (3,2)
-s.Neighbors(grid.MovementDiagonal)                      // all 8, by increasing angle from the right
-s.DistanceTo(a, grid.MovementCardinal)                  // 3, Manhattan; 2 with MovementDiagonal, Chebyshev
-s.DirectionTo(a, grid.MovementCardinal)                 // Right, the nearest of the four; UpRight of the eight
-s.Range(2, grid.MovementCardinal)                       // the 13 indices within two steps; also Ring, Spiral and LineTo
-s.Sector(3, geom.DirectionUp, 1, grid.MovementCardinal) // the 7 indices of the cone a quarter-turn wide, ring by ring
+s := grid.Square(geom.Pt(3, 2)) // the square of a cell
+g.Cell(s.Point())               // and its cell back
+
+s.Range(2, grid.MovementCardinal) // the 13 squares g.Range(s.Point(), 2) gives, with no grid to clip them
 ```
 
-A turn or a reflection returns a `Square`, so an index is converted to one first:
-
-```go
-grid.Square(a).TurnAround(s.Point(), 1) // (4,5), a quarter-turn around s, clockwise on a screen; negative steps go the other way
-grid.Square(a).Turn(1)                  // (-2,5), around the origin
-grid.Square(a).ReflectX()               // (5,-2), across the x-axis; also ReflectY
-```
-
-Each traversal has a `Seq` form, and the length functions size a buffer for it:
-
-```go
-buffer := make([]grid.Index, 0, grid.RangeLen(2, grid.MovementDiagonal)) // 25; RingLen and SectorLen size the others
-buffer = slices.AppendSeq(buffer[:0], s.RangeSeq(2, grid.MovementDiagonal))
-```
-
-Sight takes a function saying what blocks, for a map or a grid to answer:
-
-```go
-s.HasLineOfSight(a, blocked)                      // blocked is a func(grid.Index) bool
-s.FieldOfView(8, grid.MovementCardinal, blocked) // the indices within 8 steps in sight; also FieldOfViewSeq
-```
+A set of squares is a `Region`, which `grid.Reg` builds from any of them.
 
 ### Hexagons
 

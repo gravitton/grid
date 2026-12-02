@@ -26,6 +26,23 @@ func (c cells) Polygon(index grid.Index) geom.RegularPolygon[float64] {
 	return c.Cell(index).Polygon()
 }
 
+type lattice struct {
+	cells
+	corner grid.Index
+}
+
+func (l lattice) Center(index grid.Index) geom.Point[float64] {
+	return l.cells.Center(l.onGrid(index))
+}
+
+func (l lattice) Polygon(index grid.Index) geom.RegularPolygon[float64] {
+	return l.cells.Polygon(l.onGrid(index))
+}
+
+func (l lattice) onGrid(index grid.Index) grid.Index {
+	return geom.Pt(index.X-l.corner.X, index.Y-l.corner.Y)
+}
+
 type panel struct {
 	canvas
 	place placement
@@ -48,6 +65,14 @@ func backdrop(t theme, g *grid.Grid[Tile], caption string) *panel {
 	for cell := range g.All() {
 		p.cell(cell.Index(), p.terrain(cell.Index()))
 	}
+
+	return p
+}
+
+func view(t theme, center grid.Square, radius int, width float64, caption string) *panel {
+	g := cardinal(geom.Sz(2*radius+1, 2*radius+1), width)
+	p := place(t, lattice{cells{g}, geom.Pt(center.X-radius, center.Y-radius)}, caption)
+	p.cells(center.Range(radius, grid.MovementDiagonal), t.cell)
 
 	return p
 }
@@ -129,6 +154,10 @@ func (p *panel) pointer(from, to grid.Index, color string) {
 	along := b.Subtract(a)
 
 	p.arrow(a.Add(along.Multiply(-0.3)), a.Add(along.Multiply(0.4)), style{stroke: color, width: 1.5})
+}
+
+func (p *panel) vector(from, to grid.Index, color string) {
+	p.arrow(p.center(from), p.center(to), style{stroke: color, width: 1.5})
 }
 
 func (p *panel) frame(box geom.Box[float64], color string) {

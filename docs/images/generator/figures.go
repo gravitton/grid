@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
+	"strings"
 
 	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/grid"
@@ -26,7 +29,19 @@ var figures = []figure{
 	{"cheap-steps", cheapSteps},
 	{"fields", fields},
 	{"regions", regions},
-	{"squares", squares},
+	{"square-coordinates", squareCoordinates},
+	{"square-arithmetic", squareArithmetic},
+	{"square-directions", squareDirections},
+	{"square-neighbors", squareNeighbors},
+	{"square-traversal", squareTraversal},
+	{"square-circles", squareCircles},
+	{"square-chunks-cardinal", squareChunksCardinal},
+	{"square-chunks-diagonal", squareChunksDiagonal},
+	{"square-sectors", squareSectors},
+	{"square-sight", squareSight},
+	{"square-walk", squareWalk},
+	{"square-field", squareField},
+	{"square-transform", squareTransform},
 	{"hex-layout", hexLayout},
 }
 
@@ -516,22 +531,101 @@ func verdict(seen bool) string {
 	return "hidden"
 }
 
-func squares(t theme) []*panel {
-	s := grid.Sq(3, 3)
-	g := cardinal(geom.Sz(7, 7), 22)
-	movements := []struct {
-		note     string
-		movement grid.Movement
-	}{
-		{"MovementCardinal", grid.MovementCardinal},
-		{"MovementDiagonal", grid.MovementDiagonal},
+func squareCoordinates(t theme) []*panel {
+	s, origin := grid.Sq(2, -1), grid.Sq(0, 0)
+	all := origin.Range(3, grid.MovementDiagonal)
+
+	coordinates := view(t, origin, 3, 30, "grid.Sq(x, y)")
+	coordinates.cell(s.Point(), t.accentSoft)
+	for _, index := range all {
+		coordinates.coordinate(index, 9)
+	}
+	coordinates.note = "x and y of every square"
+
+	panels := []*panel{coordinates}
+	for _, movement := range grid.Movements() {
+		p := view(t, origin, 3, 30, "s.Length(Movement"+movement.String()+")")
+		p.cell(origin.Point(), t.coolSoft)
+		for _, index := range all {
+			p.label(index, strconv.Itoa(grid.Square(index).Length(movement)), t.ink)
+		}
+		p.cell(s.Point(), t.accent)
+		p.label(s.Point(), strconv.Itoa(s.Length(movement)), t.onAccent)
+		p.note = "steps from the origin"
+		panels = append(panels, p)
 	}
 
-	panels := make([]*panel, 0, len(movements)+1)
-	for _, m := range movements {
-		p := backdrop(t, g, "s.Sector(3, geom.DirectionUp, 1, movement)")
-		p.note = m.note
-		for i, index := range s.Sector(3, geom.DirectionUp, 1, m.movement) {
+	return panels
+}
+
+func squareArithmetic(t theme) []*panel {
+	a, b, origin := grid.Sq(2, -1).Point(), geom.Pt(-1, 2), geom.Pt(0, 0)
+
+	add := view(t, grid.Sq(0, 0), 4, 18, "a.Point().Add(b.Vector())")
+	sum := a.Add(b.Vector())
+	add.cell(origin, t.shade)
+	add.cell(a, t.accentSoft)
+	add.cell(b, t.coolSoft)
+	add.cell(sum, t.leafSoft)
+	add.vector(origin, a, t.accent)
+	add.vector(a, sum, t.cool)
+	add.label(a, "a", t.ink)
+	add.label(b, "b", t.ink)
+	add.label(sum, "+", t.ink)
+
+	subtract := view(t, grid.Sq(0, 0), 4, 18, "a.Point().Subtract(b)")
+	difference := origin.Add(a.Subtract(b))
+	subtract.cell(origin, t.shade)
+	subtract.cell(a, t.accentSoft)
+	subtract.cell(b, t.coolSoft)
+	subtract.cell(difference, t.leafSoft)
+	subtract.vector(b, a, t.leaf)
+	subtract.vector(origin, difference, t.leaf)
+	subtract.label(a, "a", t.ink)
+	subtract.label(b, "b", t.ink)
+	subtract.label(difference, "−", t.ink)
+
+	multiply := view(t, grid.Sq(0, 0), 4, 18, "a.Point().Multiply(2)")
+	multiply.cell(origin, t.shade)
+	for _, factor := range []int{2, -1} {
+		product := a.Multiply(float64(factor))
+		multiply.cell(product, t.leafSoft)
+		multiply.vector(origin, product, t.leaf)
+		multiply.label(product, "×"+strings.Replace(strconv.Itoa(factor), "-", "−", 1), t.ink)
+	}
+	multiply.cell(a, t.accentSoft)
+	multiply.label(a, "a", t.ink)
+
+	return []*panel{add, subtract, multiply}
+}
+
+func squareDirections(t theme) []*panel {
+	s := grid.Sq(0, 0)
+
+	panels := make([]*panel, 0, 2)
+	for _, movement := range grid.Movements() {
+		p := view(t, s, 1, 64, "Movement"+movement.String()+".Directions()")
+		p.cell(s.Point(), t.accent)
+		for i, direction := range movement.Directions() {
+			index := s.Neighbor(direction).Point()
+			degrees := int(math.Round(direction.Angle() * 180 / math.Pi))
+			p.cell(index, t.accentSoft)
+			p.text(index, -9, font{size: 10}, span{direction.String(), t.ink})
+			p.text(index, 9, font{size: 9}, span{strconv.Itoa(i) + " · " + strconv.Itoa(degrees) + "°", t.muted})
+		}
+		panels = append(panels, p)
+	}
+
+	return panels
+}
+
+func squareNeighbors(t theme) []*panel {
+	s, a := grid.Sq(0, 0), geom.Pt(2, -1)
+
+	panels := make([]*panel, 0, 3)
+	for _, movement := range grid.Movements() {
+		p := view(t, s, 3, 26, "s.Neighbors(Movement"+movement.String()+")")
+		for i, index := range s.Neighbors(movement) {
 			p.cell(index, t.accentSoft)
 			p.label(index, strconv.Itoa(i), t.ink)
 		}
@@ -540,19 +634,247 @@ func squares(t theme) []*panel {
 		panels = append(panels, p)
 	}
 
-	a := grid.Sq(5, 2)
-	turn := backdrop(t, g, "a.TurnAround(s, steps)")
+	toward := view(t, s, 3, 26, "s.DirectionTo(a, MovementCardinal)")
+	directions := grid.MovementCardinal.Directions()
+	for _, index := range s.Range(3, grid.MovementDiagonal) {
+		if direction := s.DirectionTo(index, grid.MovementCardinal); !direction.IsNone() {
+			toward.cell(index, t.sectors[slices.Index(directions, direction)])
+		}
+	}
+	toward.outline(a, t.accent, 2)
+	toward.label(a, "a", t.ink)
+	toward.cell(s.Point(), t.accent)
+	toward.label(s.Point(), "s", t.onAccent)
+	toward.note = s.DirectionTo(a, grid.MovementCardinal).String() + ", the nearest of the four"
+
+	return append(panels, toward)
+}
+
+func squareTraversal(t theme) []*panel {
+	s := grid.Sq(0, 0)
+
+	area := view(t, s, 3, 22, "s.Range(2, MovementCardinal)")
+	area.cells(s.Range(2, grid.MovementCardinal), t.accentSoft)
+	area.cell(s.Point(), t.accent)
+	area.label(s.Point(), "s", t.onAccent)
+
+	ring := view(t, s, 3, 22, "s.Ring(2, MovementDiagonal)")
+	around := s.Ring(2, grid.MovementDiagonal)
+	ring.cells(around, t.accentSoft)
+	ring.path(append(around, around[0]), t.accent)
+	for i, index := range around {
+		ring.label(index, strconv.Itoa(i), t.ink)
+	}
+	ring.cell(s.Point(), t.accent)
+	ring.label(s.Point(), "s", t.onAccent)
+
+	spiral := view(t, s, 3, 22, "s.Spiral(2, MovementCardinal)")
+	outward := s.Spiral(2, grid.MovementCardinal)
+	spiral.cells(outward, t.accentSoft)
+	spiral.path(outward, t.accent)
+	for i, index := range outward {
+		spiral.label(index, strconv.Itoa(i), t.ink)
+	}
+
+	a, b := grid.Sq(-3, 2), geom.Pt(3, -1)
+	line := view(t, s, 3, 22, "a.LineTo(b, MovementCardinal)")
+	line.cells(a.LineTo(b, grid.MovementCardinal), t.accentSoft)
+	line.segment(a.Point(), b, t.ink, false)
+	line.cell(a.Point(), t.accent)
+	line.label(a.Point(), "a", t.onAccent)
+	line.cell(b, t.accent)
+	line.label(b, "b", t.onAccent)
+
+	return []*panel{area, ring, spiral, line}
+}
+
+func squareCircles(t theme) []*panel {
+	exact := disc(t, math.Sqrt2, "s.Circle(math.Sqrt2)")
+	exact.note = "the diagonal range of one"
+
+	whole := disc(t, 2, "s.Circle(2)")
+	whole.note = "the cardinal range of two"
+
+	half := disc(t, 3.5, "s.Circle(3.5)")
+	half.note = "between the two ranges of three"
+
+	return []*panel{exact, whole, half}
+}
+
+func disc(t theme, radius float64, caption string) *panel {
+	s := grid.Sq(0, 0)
+	p := view(t, s, 4, 20, caption)
+	p.cells(s.Circle(radius), t.accentSoft)
+	p.cell(s.Point(), t.accent)
+	p.label(s.Point(), "s", t.onAccent)
+	p.circle(p.center(s.Point()), radius*p.size()*2, style{stroke: t.muted, width: 1.2, dashed: true})
+
+	return p
+}
+
+func squareChunksCardinal(t theme) []*panel {
+	return chunks(t, grid.MovementCardinal)
+}
+
+func squareChunksDiagonal(t theme) []*panel {
+	return chunks(t, grid.MovementDiagonal)
+}
+
+func squareSectors(t theme) []*panel {
+	s, target := grid.Sq(0, 0), geom.Pt(1, -2)
+	cones := []struct {
+		turns    int
+		movement grid.Movement
+	}{
+		{1, grid.MovementCardinal},
+		{1, grid.MovementDiagonal},
+		{2, grid.MovementDiagonal},
+	}
+
+	panels := make([]*panel, 0, len(cones))
+	for _, cone := range cones {
+		p := view(t, s, 3, 26, "s.Sector(3, Up, "+strconv.Itoa(cone.turns)+", Movement"+cone.movement.String()+")")
+		for i, index := range s.Sector(3, geom.DirectionUp, cone.turns, cone.movement) {
+			p.cell(index, t.accentSoft)
+			p.label(index, strconv.Itoa(i), t.ink)
+		}
+		p.cell(s.Point(), t.accent)
+		p.label(s.Point(), "s", t.onAccent)
+		panels = append(panels, p)
+	}
+	if s.SectorContains(3, geom.DirectionUp, 1, grid.MovementCardinal, target) {
+		panels[0].outline(target, t.accent, 2)
+	}
+
+	return panels
+}
+
+func squareSight(t theme) []*panel {
+	a, b := grid.Sq(0, 0), geom.Pt(3, 3)
+	cases := []struct {
+		name  string
+		walls []grid.Index
+	}{
+		{"in the way", []grid.Index{geom.Pt(1, 1)}},
+		{"a pillar", []grid.Index{geom.Pt(1, 0)}},
+		{"a diagonal wall", []grid.Index{geom.Pt(1, 0), geom.Pt(0, 1)}},
+	}
+
+	panels := make([]*panel, 0, len(cases))
+	for _, c := range cases {
+		seen := a.HasLineOfSight(b, among(c.walls))
+
+		p := view(t, grid.Sq(2, 2), 2, 26, c.name+": "+verdict(seen))
+		p.cells(c.walls, t.wall)
+		if seen {
+			p.segment(a.Point(), b, t.accent, false)
+		} else {
+			p.segment(a.Point(), b, t.muted, true)
+		}
+		p.cell(a.Point(), t.accent)
+		p.label(a.Point(), "a", t.onAccent)
+		p.cell(b, t.accentSoft)
+		p.label(b, "b", t.ink)
+		panels = append(panels, p)
+	}
+
+	return panels
+}
+
+func squareWalk(t theme) []*panel {
+	a := grid.Sq(0, 0)
+	cases := []struct {
+		target   grid.Index
+		movement grid.Movement
+		walls    []grid.Index
+	}{
+		{geom.Pt(3, 1), grid.MovementDiagonal, []grid.Index{geom.Pt(2, 0), geom.Pt(1, 1)}},
+		{geom.Pt(2, 2), grid.MovementCardinal, []grid.Index{geom.Pt(1, 0)}},
+		{geom.Pt(2, 2), grid.MovementCardinal, []grid.Index{geom.Pt(0, 1)}},
+	}
+
+	panels := make([]*panel, 0, len(cases))
+	for _, c := range cases {
+		blocked := among(c.walls)
+		line := a.LineTo(c.target, c.movement)
+		walked := !slices.ContainsFunc(line[1:len(line)-1], blocked)
+		seen := a.HasLineOfSight(c.target, blocked)
+
+		p := view(t, grid.Sq(1, 1), 2, 26, "walking LineTo: "+verdict(walked))
+		p.note = "Movement" + c.movement.String() + ", HasLineOfSight: " + verdict(seen)
+		p.cells(c.walls, t.wall)
+		for _, index := range line {
+			p.outline(index, t.cool, 1.5)
+		}
+		if seen {
+			p.segment(a.Point(), c.target, t.accent, false)
+		} else {
+			p.segment(a.Point(), c.target, t.muted, true)
+		}
+		p.cell(a.Point(), t.accent)
+		p.cell(c.target, t.accentSoft)
+		p.label(a.Point(), "a", t.onAccent)
+		p.label(c.target, "b", t.ink)
+		panels = append(panels, p)
+	}
+
+	return panels
+}
+
+func squareField(t theme) []*panel {
+	s := grid.Sq(0, 0)
+	walls := among(squareWalls)
+
+	cardinalView := sightOf(t, s, "s.FieldOfView(5, m, walls)", "MovementCardinal", s.Range(5, grid.MovementCardinal), s.FieldOfView(5, grid.MovementCardinal, walls))
+	diagonalView := sightOf(t, s, "s.FieldOfView(5, m, walls)", "MovementDiagonal", s.Range(5, grid.MovementDiagonal), s.FieldOfView(5, grid.MovementDiagonal, walls))
+	sectorView := sightOf(t, s, "s.FieldOfViewSector(5, Up, 2, m, walls)", "MovementDiagonal", s.Sector(5, geom.DirectionUp, 2, grid.MovementDiagonal), s.FieldOfViewSector(5, geom.DirectionUp, 2, grid.MovementDiagonal, walls))
+
+	return []*panel{cardinalView, diagonalView, sectorView}
+}
+
+func sightOf(t theme, s grid.Square, caption, movement string, reach, seen []grid.Index) *panel {
+	p := view(t, s, 5, 16, caption)
+	p.cells(reach, t.shade)
+	p.cells(seen, t.accentSoft)
+	p.cells(squareWalls, t.wall)
+	p.cell(s.Point(), t.accent)
+	p.note = movement + ", " + strconv.Itoa(len(seen)) + " of " + strconv.Itoa(len(reach)) + " in sight"
+
+	return p
+}
+
+func squareTransform(t theme) []*panel {
+	a, b, origin := grid.Sq(3, -1), geom.Pt(1, 0), geom.Pt(0, 0)
+
+	turn := view(t, grid.Sq(0, 0), 3, 26, "a.Turn(steps)")
+	turn.cell(origin, t.cool)
+	turn.label(origin, "o", t.onAccent)
 	for steps := range 4 {
-		turned := a.TurnAround(s.Point(), steps).Point()
+		turned := a.Turn(steps).Point()
 		turn.cell(turned, t.accentSoft)
 		turn.label(turned, strconv.Itoa(steps), t.ink)
 	}
-	turn.cell(s.Point(), t.cool)
-	turn.label(s.Point(), "s", t.onAccent)
-	turn.cell(a.Point(), t.accent)
-	turn.label(a.Point(), "a", t.onAccent)
 
-	return append(panels, turn)
+	around := view(t, grid.Sq(0, 0), 3, 26, "a.TurnAround(b, steps)")
+	around.cell(b, t.cool)
+	around.label(b, "b", t.onAccent)
+	for steps := range 4 {
+		turned := a.TurnAround(b, steps).Point()
+		around.cell(turned, t.accentSoft)
+		around.label(turned, strconv.Itoa(steps), t.ink)
+	}
+
+	reflect := view(t, grid.Sq(0, 0), 3, 26, "a.ReflectX(), a.ReflectY()")
+	reflect.cell(origin, t.cool)
+	reflect.label(origin, "o", t.onAccent)
+	reflect.cell(a.Point(), t.accent)
+	reflect.label(a.Point(), "a", t.onAccent)
+	reflect.cell(a.ReflectX().Point(), t.accentSoft)
+	reflect.label(a.ReflectX().Point(), "x", t.ink)
+	reflect.cell(a.ReflectY().Point(), t.accentSoft)
+	reflect.label(a.ReflectY().Point(), "y", t.ink)
+
+	return []*panel{turn, around, reflect}
 }
 
 func hexLayout(t theme) []*panel {
@@ -592,6 +914,62 @@ func hexLayout(t theme) []*panel {
 	return panels
 }
 
+func chunks(t theme, movement grid.Movement) []*panel {
+	a, origin := grid.Sq(5, 2), geom.Pt(0, 0)
+	chunk, local := a.Chunk(2, movement), a.ChunkLocal(2, movement).Point()
+	center, name := chunk.ChunkCenter(2, movement).Point(), "Movement"+movement.String()
+
+	holding := tiling(t, "a.Chunk(2, "+name+")", movement)
+	for _, member := range grid.Square(center).Range(2, movement) {
+		if holding.grid.Contains(member) {
+			holding.outline(member, t.accent, 2)
+		}
+	}
+	holding.cell(a.Point(), t.accent)
+	holding.label(a.Point(), "a", t.onAccent)
+	holding.note = "the chunk " + chunk.String()
+
+	wrap := tiling(t, "a.ChunkLocal(2, "+name+")", movement)
+	wrap.segment(center, a.Point(), t.accent, false)
+	wrap.segment(origin, local, t.accent, false)
+	wrap.cell(center, t.cool)
+	wrap.label(center, "c", t.onAccent)
+	wrap.cell(origin, t.cool)
+	wrap.label(origin, "o", t.onAccent)
+	wrap.cell(a.Point(), t.accent)
+	wrap.label(a.Point(), "a", t.onAccent)
+	wrap.cell(local, t.accent)
+	wrap.label(local, "a", t.onAccent)
+	wrap.note = local.String() + " from c, where a wraps onto the map around o"
+
+	slot := a.ChunkIndex(2, movement)
+	index := tiling(t, "a.ChunkIndex(2, "+name+")", movement)
+	for cell := range index.grid.All() {
+		at := cell.Index()
+		number := grid.Square(at).ChunkIndex(2, movement)
+		if number == slot {
+			index.outline(at, t.accent, 2)
+		}
+		index.label(at, strconv.Itoa(number), t.ink)
+	}
+	index.cell(a.Point(), t.accent)
+	index.label(a.Point(), strconv.Itoa(slot), t.onAccent)
+	index.note = "every chunk numbers its squares alike"
+
+	return []*panel{holding, wrap, index}
+}
+
+func tiling(t theme, caption string, movement grid.Movement) *panel {
+	p := newPanel(t, cardinal(geom.Sz(11, 11), 24), caption)
+	fills := [4]string{t.cell, t.coolSoft, t.leafSoft, t.accentSoft}
+	for cell := range p.grid.All() {
+		chunk := grid.Square(cell.Index()).Chunk(2, movement)
+		p.cell(cell.Index(), fills[geom.FloorMod(chunk.X, 2)+2*geom.FloorMod(chunk.Y, 2)])
+	}
+
+	return p
+}
+
 func covered(t theme, caption string, cover func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64])) []*panel {
 	panels := make([]*panel, 0, 4)
 	for _, l := range layouts(32, 52, 36, 34) {
@@ -608,4 +986,15 @@ func covered(t theme, caption string, cover func(g *grid.Grid[Tile]) ([]grid.Ind
 	}
 
 	return panels
+}
+
+func among(walls []grid.Index) func(grid.Index) bool {
+	return func(index grid.Index) bool {
+		return slices.Contains(walls, index)
+	}
+}
+
+var squareWalls = []grid.Index{
+	geom.Pt(-2, -2), geom.Pt(-1, -2), geom.Pt(2, -3), geom.Pt(3, 0),
+	geom.Pt(2, 1), geom.Pt(2, 2), geom.Pt(-3, 1), geom.Pt(-1, 3),
 }

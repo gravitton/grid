@@ -68,10 +68,11 @@
 // A slice or region result is allocated once, at its final size, but for those that make room
 // for the most they can hold: [Grid.Neighbors] and [Grid.Ring] for every index the neighbor rule
 // gives, [Grid.Select] for every cell of the grid, [Grid.FieldOfView] and [Square.FieldOfView]
-// for every cell of the range where something is hidden, [Grid.CoverBox] for every cell it asks
-// whether the box touches, and [Grid.CoverSegment] and [Grid.CoverRay] for every cell between the
-// cells of their ends a walk ahead along them can cross; none of these three allocates where it
-// finds no cell. A traversal has a Seq form that
+// for every cell of the range where something is hidden, [Square.FieldOfViewSector] for every
+// index of the sector, [Grid.CoverBox] for every cell it asks whether the box touches, and
+// [Grid.CoverSegment] and [Grid.CoverRay] for every cell between the cells of their ends a walk
+// ahead along them can cross; none of these three allocates where it finds no cell. A traversal
+// has a Seq form that
 // allocates nothing and walks no further than where it is stopped, and slices.AppendSeq puts one
 // in a buffer. A search allocates the field it returns, for the part of the grid it reaches, and
 // reuses the rest of what it needs from one search to the next, safe for searches from several
@@ -90,7 +91,7 @@
 // number a float holds goes to the same side in every cell. Further out a step from one cell
 // to the next is rounded more and more coarsely, and a point near an edge can land in the
 // cell beside it; no method tests for that. A point too far for an index to count gives a
-// platform-dependent one.
+// platform-dependent one. [Square.Circle] is exact for a radius under 2²⁶.
 //
 // # Panics
 //
@@ -98,10 +99,15 @@
 // that errors.Is matches to its sentinel:
 //
 //   - [ErrUnknownMovement] for a movement outside the constants to [Movement.Distance],
-//     [Square.DistanceTo], [Square.LineTo] with its Seq form, and [NewRect] and [NewIsometric]: no
-//     index is reached from another under it. Every other method answers as for no neighbors.
+//     [Square.DistanceTo], [Square.Length], [Square.LineTo] with its Seq form, and [NewRect] and
+//     [NewIsometric]: no index is reached from another under it; and to [Square.Chunk],
+//     [Square.ChunkCenter], [Square.ChunkLocal], [Square.ChunkIndex] and [SqFromChunkIndex]: no
+//     range tiles the plane under it. Every other method answers as for no neighbors.
+//   - [ErrNegativeChunkRadius] for a negative radius to the chunk methods of [Square] and
+//     [SqFromChunkIndex]: no range of it tiles the plane.
 //   - [geom.ErrNonFinite] for a point with a NaN or infinite coordinate to [Grid.IndexAt],
-//     [Grid.CellAt] and [HexLayout.IndexAt]: no cell is at it.
+//     [Grid.CellAt] and [HexLayout.IndexAt]: no cell is at it; and for a NaN or infinite radius to
+//     [Square.Circle] and the iterator of [Square.CircleSeq]: no circle has it.
 //   - [ErrNonFinite] for an origin with a NaN or infinite coordinate to the constructors of a
 //     grid, [Grid.MoveTo] and [HexLayout.MoveTo]: no cell is drawn from it; for such bounds to the
 //     iterator of [Grid.DrawOrder]: no cell is in view of them; for such a box to

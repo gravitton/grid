@@ -17,4 +17,7 @@ var (
 	ErrInvalidCellScale = errors.New("grid: cell scale not positive and finite")
 	// ErrInvalidCost is wrapped by the panic value of a step cost that is negative or NaN.
 	ErrInvalidCost = errors.New("grid: negative or NaN cost")
+	// ErrNegativeChunkRadius is wrapped by the panic value of a negative radius to the chunk
+	// methods.
+	ErrNegativeChunkRadius = errors.New("grid: negative chunk radius")
 )

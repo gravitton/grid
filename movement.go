@@ -114,6 +114,17 @@ func (m Movement) corners() [8]geom.Vector[int] {
 	}
 }
 
+// side returns the place of the direction in corners, a direction of the movement, so the side of
+// a ring that starts at its corner.
+func (m Movement) side(direction geom.Direction) int {
+	corners, side := m.corners(), 0
+	for corners[side] != direction.Offset[int]() {
+		side++
+	}
+
+	return side
+}
+
 // Distance returns the number of steps between two indices under the movement: the
 // Manhattan distance for MovementCardinal, the Chebyshev distance for MovementDiagonal. It
 // panics for a movement outside the constants.
