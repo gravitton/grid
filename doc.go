@@ -67,8 +67,11 @@
 //
 // A slice or region result is allocated once, at its final size, but for those that make room
 // for the most they can hold: [Grid.Neighbors] and [Grid.Ring] for every index the neighbor rule
-// gives, [Grid.Select] for every cell of the grid, and [Grid.FieldOfView] and [Square.FieldOfView]
-// for every cell of the range where something is hidden. A traversal has a Seq form that
+// gives, [Grid.Select] for every cell of the grid, [Grid.FieldOfView] and [Square.FieldOfView]
+// for every cell of the range where something is hidden, [Grid.CoverBox] for every cell it asks
+// whether the box touches, and [Grid.CoverSegment] and [Grid.CoverRay] for every cell between the
+// cells of their ends a walk ahead along them can cross; none of these three allocates where it
+// finds no cell. A traversal has a Seq form that
 // allocates nothing and walks no further than where it is stopped, and slices.AppendSeq puts one
 // in a buffer. A search allocates the field it returns, for the part of the grid it reaches, and
 // reuses the rest of what it needs from one search to the next, safe for searches from several
@@ -101,8 +104,10 @@
 //     [Grid.CellAt] and [HexLayout.IndexAt]: no cell is at it.
 //   - [ErrNonFinite] for an origin with a NaN or infinite coordinate to the constructors of a
 //     grid, [Grid.MoveTo] and [HexLayout.MoveTo]: no cell is drawn from it; for such bounds to the
-//     iterator of [Grid.DrawOrder]: no cell is in view of them; and for such a box to
-//     [Grid.CoverBox] and the iterator of [Grid.CoverBoxSeq]: no cell is under it.
+//     iterator of [Grid.DrawOrder]: no cell is in view of them; for such a box to
+//     [Grid.CoverBox] and the iterator of [Grid.CoverBoxSeq]: no cell is under it; and for such a
+//     segment or ray to [Grid.CoverSegment] and [Grid.CoverRay] and the iterators of their Seq
+//     forms: no cell is crossed by it.
 //   - [ErrInvalidCellScale] for a cell scale that is not positive and finite on both axes to every
 //     constructor, [Grid.Rescale] and [HexLayout.Rescale]: no cell can be drawn at it.
 //   - [ErrInvalidCost] for a cost that is negative or NaN to [Grid.Path], [Grid.Field],

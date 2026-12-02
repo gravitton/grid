@@ -35,7 +35,7 @@ Generic 2D grids: rectangular, isometric and hexagonal, with sight and pathfindi
 
 - **Generic** – `Grid[T]` holds a value of any type per cell, in one flat array.
 - **Four layouts** – rectangular, isometric, hexagonal flat-top and pointy-top, behind one API.
-- **World space** – the cell under a point, the cells under a box, and the center, bounds and polygon of every cell.
+- **World space** – the cell under a point, the cells under a box, the cells a segment or a ray crosses, and the center, bounds and polygon of every cell.
 - **Neighbors** – four or eight on a square grid, six on a hexagonal one, with range, ring, spiral and line.
 - **Visibility** – line of sight and field of view on every layout, the same from either end.
 - **Pathfinding** – A*, Dijkstra, greedy best-first and breadth-first, with fields for movement ranges and flow.
@@ -235,6 +235,35 @@ hexagon shares a point with it, a cell it only touches included.
 
 ```go
 g.CoverBox(geom.BoxFromMin(geom.Pt(40.0, 20.0), geom.Sz(36.0, 28.0))) // (1,0) (1,1) (2,0) (2,1)
+```
+
+`CoverSegment` gives the cells a segment crosses, in order along it, for a shot that stops at the
+first cell that blocks it.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-light.svg">
+  <img alt="One segment over a grid in each of the four layouts, rectangular, isometric, flat-top and pointy-top, with the cells CoverSegment gives for it filled and numbered in the order it crosses them" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-light.svg">
+</picture>
+</p>
+
+```go
+g.CoverSegment(geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))) // (0,0) (1,0) (2,0) (2,1) (3,1)
+```
+
+`CoverRay` gives those a ray crosses, until it leaves the grid.
+
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-light.svg">
+  <img alt="One ray over a grid in each of the four layouts, with the cells CoverRay gives for it filled and numbered in the order it crosses them, up to where it leaves the grid" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-light.svg">
+</picture>
+</p>
+
+```go
+g.CoverRay(geom.Ry(geom.Pt(16.0, 80.0), geom.Vec(1.0, -1.0))) // (0,2) (1,1) (2,0)
 ```
 
 ### Drawing

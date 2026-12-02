@@ -81,6 +81,17 @@ func (l *layout) fromWorld(point geom.Point[float64]) Index {
 	return l.kind.fromLattice(l.latticeFromWorld(point))
 }
 
+// squareFromWorld returns the fractional index of a square or a diamond kind at the point of the
+// world.
+func (l *layout) squareFromWorld(point geom.Point[float64]) geom.Point[float64] {
+	return l.kind.squareFromLattice(l.latticeFromWorld(point))
+}
+
+// hexFromWorld returns the fractional hex of a hexagonal kind at the point of the world.
+func (l *layout) hexFromWorld(point geom.Point[float64]) hex.FractionalHex {
+	return l.kind.hexFromLattice(l.latticeFromWorld(point))
+}
+
 // toWorld returns the center of the cell at the index in the world.
 func (l *layout) toWorld(index Index) geom.Point[float64] {
 	return l.latticeToWorld(l.kind.toLattice(index))
@@ -298,21 +309,13 @@ func (k kind) latticeBounds(size geom.Size[int]) geom.Box[int] {
 // a diamond own the edges that round up to them, and a hexagon the ones
 // hex.FractionalHex.Round gives it.
 func (k kind) fromLattice(position geom.Point[float64]) Index {
-	x, y := position.XY()
-
 	switch k {
-	case kindIsometric:
-		column := geom.RoundHalfUp((x + y) / 2)
-		row := geom.RoundHalfUp((y - x) / 2)
-
-		return geom.Pt(geom.Cast[int](column), geom.Cast[int](row))
 	case kindHexFlatTop, kindHexFlatTopEven, kindHexPointyTop, kindHexPointyTopEven:
 		return k.system().To(k.hexFromLattice(position).Round())
 	default:
-		column := geom.RoundHalfUp(x / 2)
-		row := geom.RoundHalfUp(y / 2)
+		square := k.squareFromLattice(position)
 
-		return geom.Pt(geom.Cast[int](column), geom.Cast[int](row))
+		return geom.Pt(geom.Cast[int](geom.RoundHalfUp(square.X)), geom.Cast[int](geom.RoundHalfUp(square.Y)))
 	}
 }
 
@@ -329,6 +332,20 @@ func (k kind) toLattice(index Index) Index {
 		return k.hexToLattice(k.system().From(index))
 	default:
 		return geom.Pt(2*x, 2*y)
+	}
+}
+
+// squareFromLattice returns the fractional index at a position on the lattice of a square or a
+// diamond kind, whose cell is the index each coordinate rounds to, its edges half an index either
+// side: the position halved for a square, the diagonals through it halved for a diamond.
+func (k kind) squareFromLattice(position geom.Point[float64]) geom.Point[float64] {
+	x, y := position.XY()
+
+	switch k {
+	case kindIsometric:
+		return geom.Pt((x+y)/2, (y-x)/2)
+	default:
+		return geom.Pt(x/2, y/2)
 	}
 }
 

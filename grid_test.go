@@ -1,6 +1,7 @@
 package grid_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"iter"
@@ -860,6 +861,21 @@ func TestGrid_CoverBox(t *testing.T) {
 			assert.True(t, g.CoverBox(geom.Bx(geom.Pt(0.0, 0.0), geom.Pt(100.0, 100.0))).IsEmpty(), name+": ")
 		}
 	})
+	t.Run("allocates once for a box over a cell and nothing for one beside them, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(7.0, -3.0)) {
+			corner := g.Bounds().Min
+
+			for _, offset := range []geom.Vector[float64]{geom.Vec(1.0, 1.0), geom.Vec(30.0, 19.0), geom.Vec(61.5, 37.5), geom.Vec(-50.0, -50.0), geom.Vec(200.0, 90.0)} {
+				for _, size := range []geom.Size[float64]{geom.Sz(0.0, 0.0), geom.Sz(6.0, 6.0), geom.Sz(75.0, 45.0), geom.Sz(400.0, 10.0)} {
+					box := geom.BoxFromMin(corner.Add(offset), size)
+
+					assert.Allocates(t, func() {
+						sinkRegion = g.CoverBox(box)
+					}, min(g.CoverBox(box).Len(), 1), name+" "+box.String()+": ")
+				}
+			}
+		}
+	})
 	t.Run("allocates once, its indices", func(t *testing.T) {
 		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
 			box := geom.BoxFromMin(geom.Pt(30.0, 20.0), geom.Sz(75.0, 45.0))
@@ -920,6 +936,11 @@ func FuzzGrid_CoverBox(f *testing.F) {
 			assert.True(t, covered.Contains(at))
 		}
 		assert.Equal(t, slices.Collect(g.CoverBoxSeq(box)), covered.Elements())
+		if !covered.IsEmpty() {
+			assert.Equal(t, testing.AllocsPerRun(1, func() {
+				sinkRegion = g.CoverBox(box)
+			}), 1.0)
+		}
 	})
 }
 
@@ -959,6 +980,294 @@ func TestGrid_CoverBoxSeq(t *testing.T) {
 		assert.PanicsWith(t, func() {
 			for range cover {
 				break
+			}
+		}, ErrNonFinite)
+	})
+}
+
+func TestGrid_CoverSegment(t *testing.T) {
+	g := NewRect[int](geom.Sz(10, 10), RectCellScale(32))
+
+	t.Run("is the cells the segment runs through, in order, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(7.0, -3.0)) {
+			corner := g.Bounds().Min
+
+			for _, start := range []geom.Vector[float64]{geom.Vec(3.3, 2.1), geom.Vec(101.7, 57.9), geom.Vec(-40.3, -21.7), geom.Vec(250.1, 33.3)} {
+				for _, end := range []geom.Vector[float64]{geom.Vec(5.9, 3.7), geom.Vec(181.3, 121.9), geom.Vec(277.7, -30.1), geom.Vec(-17.3, 150.9), geom.Vec(140.9, 9.1)} {
+					segment := geom.Seg(corner.Add(start), corner.Add(end))
+
+					assert.Equal(t, g.CoverSegment(segment), crossedBy(g, segment, 0), name+" "+segment.String()+": ")
+				}
+			}
+		}
+	})
+	t.Run("reversed is the same cells reversed, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(7.0, -3.0)) {
+			segment := geom.Seg(g.Bounds().Min.Add(geom.Vec(-30.3, 10.7)), g.Bounds().Max.Add(geom.Vec(20.1, -15.3)))
+			reversed := g.CoverSegment(geom.Seg(segment.End, segment.Start))
+			slices.Reverse(reversed)
+
+			assert.Equal(t, g.CoverSegment(segment), reversed, name+": ")
+		}
+	})
+	t.Run("starts and ends in the cells IndexAt gives its ends", func(t *testing.T) {
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(32.0, 16.0), geom.Pt(64.0, 16.0))), []Index{geom.Pt(1, 0), geom.Pt(2, 0)})
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(64.0, 16.0), geom.Pt(32.0, 16.0))), []Index{geom.Pt(2, 0), geom.Pt(1, 0)})
+	})
+	t.Run("along an edge takes the side IndexAt gives it", func(t *testing.T) {
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(10.0, 32.0), geom.Pt(70.0, 32.0))), []Index{geom.Pt(0, 1), geom.Pt(1, 1), geom.Pt(2, 1)})
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(64.0, 70.0), geom.Pt(64.0, 10.0))), []Index{geom.Pt(2, 2), geom.Pt(2, 1), geom.Pt(2, 0)})
+	})
+	t.Run("along an edge keeps to one side, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			for edge := range g.Cell(geom.Pt(3, 3)).Polygon().Edges() {
+				covered := g.CoverSegment(edge)
+
+				assert.True(t, len(covered) <= 3, name+" "+edge.String()+": ")
+				assertSteps(t, g, covered, name+" "+edge.String()+": ")
+			}
+		}
+	})
+	t.Run("through a corner goes to the cell across", func(t *testing.T) {
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(16.0, 16.0), geom.Pt(80.0, 80.0))), []Index{geom.Pt(0, 0), geom.Pt(1, 1), geom.Pt(2, 2)})
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(16.0, 80.0), geom.Pt(80.0, 16.0))), []Index{geom.Pt(0, 2), geom.Pt(1, 1), geom.Pt(2, 0)})
+	})
+	t.Run("steps to a neighbor, the diagonal one on a square, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(7.0, -3.0)) {
+			covered := g.CoverSegment(geom.Seg(g.Bounds().Min.Add(geom.Vec(1.0, 1.0)), g.Bounds().Max.Add(geom.Vec(-1.0, -1.0))))
+
+			assertSteps(t, g, covered, name+": ")
+		}
+	})
+	t.Run("is the cell alone for a segment of no length", func(t *testing.T) {
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(40.0, 40.0), geom.Pt(40.0, 40.0))), []Index{geom.Pt(1, 1)})
+	})
+	t.Run("enters and leaves the grid at its bounds", func(t *testing.T) {
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(-100.0, 48.0), geom.Pt(80.0, 48.0))), []Index{geom.Pt(0, 1), geom.Pt(1, 1), geom.Pt(2, 1)})
+		assert.Equal(t, g.CoverSegment(geom.Seg(geom.Pt(260.0, 300.0), geom.Pt(400.0, 300.0))), []Index{geom.Pt(8, 9), geom.Pt(9, 9)})
+	})
+	t.Run("is nil beside the grid and allocates nothing, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(4, 3), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			below := g.Bounds().Max.Y + 10
+			beside := geom.Seg(geom.Pt(0.0, below), geom.Pt(100.0, below))
+
+			assert.Nil(t, g.CoverSegment(beside), name+": ")
+			assert.Allocates(t, func() {
+				sinkPoints = g.CoverSegment(beside)
+			}, 0, name+": ")
+		}
+	})
+	t.Run("a grid of no cells covers nothing", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(0, 0), geom.Sz(32.0, 20.0), geom.Pt(10.0, 10.0)) {
+			assert.Nil(t, g.CoverSegment(geom.Seg(geom.Pt(0.0, 0.0), geom.Pt(100.0, 100.0))), name+": ")
+		}
+	})
+	t.Run("allocates once, its indices", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			segment := geom.Seg(geom.Pt(3.3, 2.1), geom.Pt(181.3, 121.9))
+
+			assert.Allocates(t, func() {
+				sinkPoints = g.CoverSegment(segment)
+			}, 1, name+": ")
+			assert.Equal(t, cap(g.CoverSegment(segment)), len(g.CoverSegment(segment)), name+": ")
+		}
+	})
+	t.Run("panics for a segment that is not finite, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(3, 3), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			assert.PanicsWith(t, func() {
+				g.CoverSegment(geom.Seg(geom.Pt(0.0, math.NaN()), geom.Pt(10.0, 10.0)))
+			}, ErrNonFinite, name+": ")
+		}
+	})
+}
+
+func BenchmarkGrid_CoverSegment(b *testing.B) {
+	benchmarkGrids(b, func(b *testing.B, g *Grid[int]) {
+		segment := geom.Seg(g.Bounds().Min.Add(geom.Vec(1.3, 2.7)), g.Bounds().Max.Add(geom.Vec(-3.1, -1.9)))
+
+		for b.Loop() {
+			sinkPoints = g.CoverSegment(segment)
+		}
+	})
+}
+
+func FuzzGrid_CoverSegment(f *testing.F) {
+	for kind := range uint8(7) {
+		f.Add(kind, uint8(8), uint8(8), uint8(36), uint8(36), uint8(200), uint8(120), uint8(128))
+		f.Add(kind, uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(128))
+		f.Add(kind, uint8(9), uint8(3), uint8(52), uint8(20), uint8(52), uint8(20), uint8(128))
+		f.Add(kind, uint8(4), uint8(4), uint8(36), uint8(22), uint8(3), uint8(90), uint8(255))
+		f.Add(kind, uint8(6), uint8(9), uint8(240), uint8(5), uint8(10), uint8(200), uint8(78))
+	}
+
+	f.Fuzz(func(t *testing.T, kind, width, height, startX, startY, endX, endY, nudge uint8) {
+		g := fuzzGrid(kind, width, height)
+		shift := float64(int(nudge)-128) * 2e-8
+		start := geom.Pt(float64(2*int(startX)-40)+shift, float64(2*int(startY)-40)-shift)
+		end := geom.Pt(float64(2*int(endX)-40)-shift, float64(2*int(endY)-40)+shift)
+		covered := g.CoverSegment(geom.Seg(start, end))
+
+		rest := covered
+		for _, index := range crossedBy(g, geom.Seg(start, end), 1e-6) {
+			at := slices.Index(rest, index)
+			assert.True(t, at >= 0, index.String()+": ")
+			rest = rest[at+1:]
+		}
+		assertSteps(t, g, covered)
+		for _, index := range covered {
+			assert.True(t, g.Contains(index))
+		}
+		if at := g.IndexAt(start); g.Contains(at) {
+			assert.Equal(t, covered[0], at)
+		}
+		if at := g.IndexAt(end); g.Contains(at) {
+			assert.Equal(t, covered[len(covered)-1], at)
+		}
+		assert.Equal(t, slices.Collect(g.CoverSegmentSeq(geom.Seg(start, end))), covered)
+		if covered != nil {
+			assert.Equal(t, testing.AllocsPerRun(1, func() {
+				sinkPoints = g.CoverSegment(geom.Seg(start, end))
+			}), 1.0)
+		}
+	})
+}
+
+func TestGrid_CoverSegmentSeq(t *testing.T) {
+	segment := geom.Seg(geom.Pt(3.3, 2.1), geom.Pt(301.3, 221.9))
+
+	testSeq(t, func(g *Grid[int]) iter.Seq[Index] {
+		return g.CoverSegmentSeq(segment)
+	}, func(g *Grid[int]) []Index {
+		return g.CoverSegment(segment)
+	})
+	t.Run("allocates nothing", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			assert.Allocates(t, func() {
+				for index := range g.CoverSegmentSeq(segment) {
+					sinkPoint = index
+				}
+			}, 0, name+": ")
+		}
+	})
+	t.Run("panics once ranged for a segment that is not finite", func(t *testing.T) {
+		cover := NewRect[int](geom.Sz(3, 3), RectCellScale(32)).CoverSegmentSeq(geom.Seg(geom.Pt(0.0, 0.0), geom.Pt(math.Inf(1), 10.0)))
+
+		assert.PanicsWith(t, func() {
+			for range cover {
+				sinkInt++
+			}
+		}, ErrNonFinite)
+	})
+}
+
+func TestGrid_CoverRay(t *testing.T) {
+	g := NewRect[int](geom.Sz(10, 10), RectCellScale(32))
+
+	t.Run("is CoverSegment to past the bounds, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(7.0, -3.0)) {
+			for _, origin := range []geom.Vector[float64]{geom.Vec(3.3, 2.1), geom.Vec(101.7, 57.9), geom.Vec(-40.3, -21.7)} {
+				for _, vector := range []geom.Vector[float64]{geom.Vec(1.0, 0.7), geom.Vec(-0.3, 1.1), geom.Vec(2.9, -0.4), geom.Vec(1.0, 0.0)} {
+					ray := geom.Ry(g.Bounds().Min.Add(origin), vector)
+					far := ray.PointAt(2 * (g.Bounds().Width() + g.Bounds().Height()) / vector.Length())
+
+					assert.Equal(t, g.CoverRay(ray), g.CoverSegment(geom.Seg(ray.Origin, far)), name+" "+ray.String()+": ")
+				}
+			}
+		}
+	})
+	t.Run("crosses the grid to its far side", func(t *testing.T) {
+		assert.Equal(t, g.CoverRay(geom.Ry(geom.Pt(200.0, 300.0), geom.Vec(1.0, 0.0))), []Index{geom.Pt(6, 9), geom.Pt(7, 9), geom.Pt(8, 9), geom.Pt(9, 9)})
+	})
+	t.Run("is the cell of its origin for a zero vector", func(t *testing.T) {
+		assert.Equal(t, g.CoverRay(geom.Ry(geom.Pt(40.0, 40.0), geom.Vec(0.0, 0.0))), []Index{geom.Pt(1, 1)})
+	})
+	t.Run("is nil for a ray away from the grid", func(t *testing.T) {
+		assert.Nil(t, g.CoverRay(geom.Ry(geom.Pt(-10.0, 40.0), geom.Vec(-1.0, 0.0))))
+	})
+	t.Run("allocates once, its indices", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			ray := geom.Ry(geom.Pt(3.3, 2.1), geom.Vec(1.0, 0.7))
+
+			assert.Allocates(t, func() {
+				sinkPoints = g.CoverRay(ray)
+			}, 1, name+": ")
+			assert.Equal(t, cap(g.CoverRay(ray)), len(g.CoverRay(ray)), name+": ")
+		}
+	})
+	t.Run("allocates once at any angle, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(7.0, -3.0)) {
+			for degrees := 0.0; degrees < 360; degrees += 7.5 {
+				ray := geom.Ry(g.Bounds().Center().Add(geom.Vec(3.3, -1.7)), geom.VectorFromAngle(degrees*math.Pi/180, 1.0))
+
+				assert.Allocates(t, func() {
+					sinkPoints = g.CoverRay(ray)
+				}, 1, name+" "+ray.String()+": ")
+			}
+		}
+	})
+	t.Run("panics for a ray that is not finite, on every layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(3, 3), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			assert.PanicsWith(t, func() {
+				g.CoverRay(geom.Ry(geom.Pt(0.0, 0.0), geom.Vec(math.Inf(1), 1.0)))
+			}, ErrNonFinite, name+": ")
+		}
+	})
+}
+
+func FuzzGrid_CoverRay(f *testing.F) {
+	for kind := range uint8(7) {
+		f.Add(kind, uint8(8), uint8(8), uint8(36), uint8(36), uint8(20), uint8(128))
+		f.Add(kind, uint8(0), uint8(0), uint8(0), uint8(0), uint8(0), uint8(128))
+		f.Add(kind, uint8(9), uint8(3), uint8(52), uint8(20), uint8(64), uint8(128))
+		f.Add(kind, uint8(4), uint8(4), uint8(200), uint8(90), uint8(150), uint8(255))
+	}
+
+	f.Fuzz(func(t *testing.T, kind, width, height, x, y, angle, nudge uint8) {
+		g := fuzzGrid(kind, width, height)
+		shift := float64(int(nudge)-128) * 2e-8
+		ray := geom.Ry(geom.Pt(float64(2*int(x)-40)+shift, float64(2*int(y)-40)-shift), geom.VectorFromAngle(float64(angle)*math.Pi/128+shift, 1.0))
+		covered := g.CoverRay(ray)
+		far := ray.PointAt(2 * (g.Bounds().Width() + g.Bounds().Height() + geom.Abs(ray.Origin.X) + geom.Abs(ray.Origin.Y)))
+
+		rest := covered
+		for _, index := range crossedBy(g, geom.Seg(ray.Origin, far), 1e-6) {
+			at := slices.Index(rest, index)
+			assert.True(t, at >= 0, index.String()+": ")
+			rest = rest[at+1:]
+		}
+		assertSteps(t, g, covered)
+		assert.Equal(t, slices.Collect(g.CoverRaySeq(ray)), covered)
+		if covered != nil {
+			assert.Equal(t, testing.AllocsPerRun(1, func() {
+				sinkPoints = g.CoverRay(ray)
+			}), 1.0)
+		}
+	})
+}
+
+func TestGrid_CoverRaySeq(t *testing.T) {
+	ray := geom.Ry(geom.Pt(3.3, 2.1), geom.Vec(1.0, 0.7))
+
+	testSeq(t, func(g *Grid[int]) iter.Seq[Index] {
+		return g.CoverRaySeq(ray)
+	}, func(g *Grid[int]) []Index {
+		return g.CoverRay(ray)
+	})
+	t.Run("allocates nothing", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(9, 7), geom.Sz(32.0, 20.0), geom.Pt(0.0, 0.0)) {
+			assert.Allocates(t, func() {
+				for index := range g.CoverRaySeq(ray) {
+					sinkPoint = index
+				}
+			}, 0, name+": ")
+		}
+	})
+	t.Run("panics once ranged for a ray that is not finite", func(t *testing.T) {
+		cover := NewRect[int](geom.Sz(3, 3), RectCellScale(32)).CoverRaySeq(geom.Ry(geom.Pt(math.NaN(), 0.0), geom.Vec(1.0, 0.0)))
+
+		assert.PanicsWith(t, func() {
+			for range cover {
+				sinkInt++
 			}
 		}, ErrNonFinite)
 	})
@@ -3156,6 +3465,16 @@ func ExampleGrid_CoverBox() {
 	// [(0,0) (1,0) (2,0)]
 }
 
+func ExampleGrid_CoverSegment() {
+	g := NewRect[bool](geom.Sz(4, 3), RectCellScale(32))
+
+	fmt.Println(g.CoverSegment(geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))))
+	fmt.Println(g.CoverRay(geom.Ry(geom.Pt(16.0, 80.0), geom.Vec(1.0, -1.0))))
+	// Output:
+	// [(0,0) (1,0) (2,0) (2,1) (3,1)]
+	// [(0,2) (1,1) (2,0)]
+}
+
 func ExampleGrid_MoveTo() {
 	g := NewRect[int](geom.Sz(10, 10), RectCellScale(32))
 
@@ -3328,6 +3647,21 @@ func assertRegion(t *testing.T, actual, expected Region, messages ...string) {
 }
 
 // testNewRect runs the sections the two square constructors share.
+func assertSteps(t *testing.T, g *Grid[int], indices []Index, messages ...string) {
+	t.Helper()
+
+	for i := 1; i < len(indices); i++ {
+		from, to := indices[i-1], indices[i]
+		step := max(geom.Abs(to.X-from.X), geom.Abs(to.Y-from.Y)) == 1
+		if g.Cell(from).Polygon().N == 6 {
+			border := len(g.Neighbors(from)) < 6 && len(g.Neighbors(to)) < 6
+			step = g.Distance(from, to) == 1 || border
+		}
+
+		assert.True(t, step, append(messages, from.String()+" "+to.String()+": ")...)
+	}
+}
+
 func testNewRect(t *testing.T, construct func(opts ...func(*SquareOptions)) *Grid[int]) {
 	g := construct()
 	inner := geom.Pt(2, 2)
@@ -3574,6 +3908,54 @@ func testCost(t *testing.T, search func(g *Grid[int], cost func(current, next Ce
 }
 
 // testCellBox returns the box around the cell at the index, measured from its center.
+// crossedBy returns the cells of the grid the segment runs through, in the order it enters them:
+// those where IndexAt gives the middle of the part of the segment in them, and every point within
+// depth of it, to that cell. A depth of zero takes a cell it runs along the edge of where that cell
+// owns the middle of the part it runs along.
+func crossedBy(g *Grid[int], segment geom.Segment[float64], depth float64) []Index {
+	interlocked := g.CellSpacing() != g.CellSize()
+
+	type entry struct {
+		index    Index
+		fraction float64
+	}
+
+	var entries []entry
+	for cell := range g.All() {
+		clipped, ok := segment.ClipBox(cell.Bounds())
+		if interlocked {
+			clipped, ok = segment.ClipRegularPolygon(cell.Polygon())
+		}
+
+		if ok && clipped.Length() > 1e-9 && isDeepIn(g, cell.Index(), clipped.Midpoint(), depth) {
+			entries = append(entries, entry{cell.Index(), segment.NearestFraction(clipped.Start)})
+		}
+	}
+
+	slices.SortFunc(entries, func(a, b entry) int {
+		return cmp.Compare(a.fraction, b.fraction)
+	})
+
+	var indices []Index
+	for _, entry := range entries {
+		indices = append(indices, entry.index)
+	}
+
+	return indices
+}
+
+// isDeepIn reports whether IndexAt gives the point, and the points depth from it along each axis,
+// to the index.
+func isDeepIn(g *Grid[int], index Index, point geom.Point[float64], depth float64) bool {
+	for _, offset := range []geom.Vector[float64]{geom.Vec(0.0, 0.0), geom.Vec(depth, 0.0), geom.Vec(-depth, 0.0), geom.Vec(0.0, depth), geom.Vec(0.0, -depth)} {
+		if g.IndexAt(point.Add(offset)) != index {
+			return false
+		}
+	}
+
+	return true
+}
+
 func testCellBox(g *Grid[int], index Index) geom.Box[float64] {
 	center := g.Cell(index).Center()
 	half := g.CellSize().Scale(0.5).Vector()

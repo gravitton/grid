@@ -395,14 +395,11 @@ func (g *Grid[T]) cornerSpan(bounds geom.Box[float64], margin int) (first, last 
 // box of a square cell, the polygon of a diamond or a hexagon. It panics for a box with a NaN or
 // infinite coordinate.
 func (g *Grid[T]) CoverBox(box geom.Box[float64]) Region {
-	size := 0
-	g.walkCoverBox(box, func(Index) bool {
-		size++
-
-		return true
-	})
-
-	return container.SetFrom(slices.AppendSeq(make([]Index, 0, size), g.CoverBoxSeq(box)))
+	return container.SetFrom(gatherCover(func() int {
+		return g.coverBoxBound(box)
+	}, func(yield func(Index) bool) {
+		g.walkCoverBox(box, yield)
+	}))
 }
 
 // CoverBoxSeq returns an iterator over the indices of CoverBox, in the order of a region. It
@@ -437,25 +434,169 @@ func (g *Grid[T]) walkCoverBox(box geom.Box[float64], yield func(Index) bool) {
 }
 
 // coverBoxIsometric yields the indices of CoverBox on an isometric grid column by column, where the
-// corners of the box do not bound the rows. A cell of column c and row r is centered at c-r
-// spacings across and c+r spacings down from the center of the first cell, and one touching the
-// box lies within a spacing of it on both axes.
+// corners of the box do not bound the rows.
 func (g *Grid[T]) coverBoxIsometric(box geom.Box[float64], yield func(Index) bool) {
-	origin := g.Cell(geom.Pt(0, 0)).Center()
-	spacing := g.CellSpacing()
+	reach := g.isometricReach(box)
 
-	left := int(math.Floor((box.Min.X-origin.X)/spacing.Width)) - 1
-	right := int(math.Ceil((box.Max.X-origin.X)/spacing.Width)) + 1
-	top := int(math.Floor((box.Min.Y-origin.Y)/spacing.Height)) - 1
-	bottom := int(math.Ceil((box.Max.Y-origin.Y)/spacing.Height)) + 1
-
-	for column := max((left+top)/2, 0); column <= min((right+bottom)/2, g.Width()-1); column++ {
-		for row := max(top-column, column-right, 0); row <= min(bottom-column, column-left, g.Height()-1); row++ {
+	for column, last := g.isometricColumns(reach); column <= last; column++ {
+		for row, bottom := g.isometricRows(column, reach); row <= bottom; row++ {
 			if cell := g.Cell(geom.Pt(column, row)); cell.touches(box) && !yield(cell.index) {
 				return
 			}
 		}
 	}
+}
+
+// isometricReach returns the box around the cells of an isometric grid that can touch the box,
+// in spacings from the center of the first cell. A cell of column c and row r is centered at c-r
+// spacings across and c+r spacings down from it, and one touching the box lies within a spacing of
+// it on both axes.
+func (g *Grid[T]) isometricReach(box geom.Box[float64]) geom.Box[int] {
+	origin := g.Cell(geom.Pt(0, 0)).Center()
+	spacing := g.CellSpacing()
+
+	return geom.BoxFromMinMax(
+		geom.Pt(int(math.Floor((box.Min.X-origin.X)/spacing.Width))-1, int(math.Floor((box.Min.Y-origin.Y)/spacing.Height))-1),
+		geom.Pt(int(math.Ceil((box.Max.X-origin.X)/spacing.Width))+1, int(math.Ceil((box.Max.Y-origin.Y)/spacing.Height))+1),
+	)
+}
+
+// isometricColumns returns the first and the last column of the grid with a cell within the reach.
+func (g *Grid[T]) isometricColumns(reach geom.Box[int]) (first, last int) {
+	return max((reach.Min.X+reach.Min.Y)/2, 0), min((reach.Max.X+reach.Max.Y)/2, g.Width()-1)
+}
+
+// isometricRows returns the first and the last row of the column with a cell within the reach.
+func (g *Grid[T]) isometricRows(column int, reach geom.Box[int]) (first, last int) {
+	return max(reach.Min.Y-column, column-reach.Max.X, 0), min(reach.Max.Y-column, column-reach.Min.X, g.Height()-1)
+}
+
+// coverBoxBound returns the number of cells walkCoverBox asks about, the most CoverBox can hold.
+func (g *Grid[T]) coverBoxBound(box geom.Box[float64]) int {
+	if g.layout.kind == kindIsometric {
+		reach, size := g.isometricReach(box), 0
+		for column, last := g.isometricColumns(reach); column <= last; column++ {
+			top, bottom := g.isometricRows(column, reach)
+			size += max(bottom-top+1, 0)
+		}
+
+		return size
+	}
+
+	first, last := g.cornerSpan(box, 1)
+
+	return max(last.X-first.X+1, 0) * max(last.Y-first.Y+1, 0)
+}
+
+// CoverSegment returns the cells the segment crosses, in order from its start to its end, those
+// outside the grid left out: first the cell IndexAt gives its start, or where the start is outside
+// the one the segment enters by, and last the one IndexAt gives its end, or where the end is
+// outside the one it leaves by. Along an edge it keeps to the cells on one side, those that own
+// the edge, and through a corner it goes to the cell across, never to one it only touches there.
+// It returns nil for a segment that misses the grid, and panics for one with a NaN or infinite
+// coordinate.
+func (g *Grid[T]) CoverSegment(segment geom.Segment[float64]) []Index {
+	walk, ok := g.segmentCover(segment)
+	if !ok {
+		return nil
+	}
+
+	return gatherCover(walk.bound, func(yield func(Index) bool) {
+		g.walkCover(walk, yield)
+	})
+}
+
+// CoverSegmentSeq returns an iterator over the indices of CoverSegment, in the same order. It
+// panics, once ranged, for a segment with a NaN or infinite coordinate.
+func (g *Grid[T]) CoverSegmentSeq(segment geom.Segment[float64]) iter.Seq[Index] {
+	return func(yield func(Index) bool) {
+		g.walkCoverSegment(segment, yield)
+	}
+}
+
+// CoverRay returns the cells the ray crosses, in order from its origin to where it leaves the
+// grid, by the rules of CoverSegment. A ray of zero Vector gives the cell of its origin, where
+// that is in the grid. It returns nil for a ray that misses the grid, and panics for one with a
+// NaN or infinite coordinate.
+func (g *Grid[T]) CoverRay(ray geom.Ray[float64]) []Index {
+	walk, ok := g.rayCover(ray)
+	if !ok {
+		return nil
+	}
+
+	return gatherCover(walk.bound, func(yield func(Index) bool) {
+		g.walkCover(walk, yield)
+	})
+}
+
+// CoverRaySeq returns an iterator over the indices of CoverRay, in the same order. It panics, once
+// ranged, for a ray with a NaN or infinite coordinate.
+func (g *Grid[T]) CoverRaySeq(ray geom.Ray[float64]) iter.Seq[Index] {
+	return func(yield func(Index) bool) {
+		g.walkCoverRay(ray, yield)
+	}
+}
+
+// walkCoverSegment yields the indices of CoverSegment.
+func (g *Grid[T]) walkCoverSegment(segment geom.Segment[float64], yield func(Index) bool) {
+	if walk, ok := g.segmentCover(segment); ok {
+		g.walkCover(walk, yield)
+	}
+}
+
+// segmentCover returns the walk over the part of the segment in the bounds, closed where the
+// segment ends inside them, and false where it misses them.
+func (g *Grid[T]) segmentCover(segment geom.Segment[float64]) (cover, bool) {
+	if !segment.Start.IsFinite() || !segment.End.IsFinite() {
+		panic(fmt.Errorf("%w in segment %s", ErrNonFinite, segment))
+	}
+
+	clipped, ok := segment.ClipBox(g.Bounds())
+
+	return cover{&g.layout, clipped, g.Bounds().Contains(segment.End)}, ok
+}
+
+// walkCoverRay yields the indices of CoverRay.
+func (g *Grid[T]) walkCoverRay(ray geom.Ray[float64], yield func(Index) bool) {
+	if walk, ok := g.rayCover(ray); ok {
+		g.walkCover(walk, yield)
+	}
+}
+
+// rayCover returns the walk over the part of the ray in the bounds, which they always cut off,
+// and false where it misses them.
+func (g *Grid[T]) rayCover(ray geom.Ray[float64]) (cover, bool) {
+	if !ray.Origin.IsFinite() || !ray.Vector.IsFinite() {
+		panic(fmt.Errorf("%w in ray %s", ErrNonFinite, ray))
+	}
+
+	clipped, ok := ray.ClipBox(g.Bounds())
+
+	return cover{&g.layout, clipped, false}, ok
+}
+
+// walkCover yields the indices of the cells of the grid the walk crosses.
+func (g *Grid[T]) walkCover(walk cover, yield func(Index) bool) {
+	walk.walk(func(index Index) bool {
+		return !g.Contains(index) || yield(index)
+	})
+}
+
+// gatherCover returns the indices the walk yields, in a slice made at the bound once the first
+// is found, so a walk that yields none allocates nothing, and clipped to those it yields.
+func gatherCover(bound func() int, walk func(yield func(Index) bool)) []Index {
+	var indices []Index
+	walk(func(index Index) bool {
+		if indices == nil {
+			indices = make([]Index, 0, bound())
+		}
+
+		indices = append(indices, index)
+
+		return true
+	})
+
+	return slices.Clip(indices)
 }
 
 // MoveTo places the top-left corner of the bounds of the grid at origin, every cell keeping its

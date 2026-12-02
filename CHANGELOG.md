@@ -8,8 +8,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased](https://github.com/gravitton/grid/compare/v1.6.1...main)
 
+### Added
+- `Grid.CoverSegment` and `CoverRay` return the cells a segment or a ray of the world crosses, in order along it and clipped to the grid, and `CoverSegmentSeq` and `CoverRaySeq` walk them
+
 ### Changed
 - Require `geometry` v1.24.0
+- `Grid.CoverBox` walks the cells once rather than counting them first, in half the time on a hexagonal or isometric grid
 
 ## [v1.6.1](https://github.com/gravitton/grid/compare/v1.6.0...v1.6.1) (2026-11-22)
 

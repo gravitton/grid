@@ -14,6 +14,8 @@ var figures = []figure{
 	{"grids", grids},
 	{"world", world},
 	{"cover-box", coverBox},
+	{"cover-segment", coverSegment},
+	{"cover-ray", coverRay},
 	{"draw-order", drawOrder},
 	{"movement", movement},
 	{"range", ranges},
@@ -105,6 +107,24 @@ func coverBox(t theme) []*panel {
 	}
 
 	return panels
+}
+
+func coverSegment(t theme) []*panel {
+	segment := geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))
+
+	return covered(t, "g.CoverSegment(s)", func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64]) {
+		return g.CoverSegment(segment), segment
+	})
+}
+
+func coverRay(t theme) []*panel {
+	ray := geom.Ry(geom.Pt(16.0, 80.0), geom.Vec(1.0, -1.0))
+
+	return covered(t, "g.CoverRay(r)", func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64]) {
+		inside, _ := ray.ClipBox(g.Bounds())
+
+		return g.CoverRay(ray), geom.Seg(ray.Origin, inside.End)
+	})
 }
 
 func movement(t theme) []*panel {
@@ -568,6 +588,24 @@ func hexLayout(t theme) []*panel {
 	first := panels[0]
 	first.outline(first.place.(*grid.HexLayout).IndexAt(cursor), t.accent, 2)
 	first.circle(cursor, 3.5, style{fill: t.accent})
+
+	return panels
+}
+
+func covered(t theme, caption string, cover func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64])) []*panel {
+	panels := make([]*panel, 0, 4)
+	for _, l := range layouts(32, 52, 36, 34) {
+		g := l.build(geom.Sz(4, 3), l.width)
+		p := backdrop(t, g, caption)
+		p.note = l.name
+		indices, along := cover(g)
+		for i, index := range indices {
+			p.cell(index, t.accentSoft)
+			p.label(index, strconv.Itoa(i), t.ink)
+		}
+		p.arrow(along.Start, along.End, style{stroke: t.cool, width: 2})
+		panels = append(panels, p)
+	}
 
 	return panels
 }
