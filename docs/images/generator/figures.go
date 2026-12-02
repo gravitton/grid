@@ -609,7 +609,7 @@ func squareDirections(t theme) []*panel {
 		for i, direction := range movement.Directions() {
 			index := s.Neighbor(direction).Point()
 			degrees := int(math.Round(direction.Angle() * 180 / math.Pi))
-			p.cell(index, t.accentSoft)
+			p.cell(index, directionFill(t, direction))
 			p.text(index, -9, font{size: 10}, span{direction.String(), t.ink})
 			p.text(index, 9, font{size: 9}, span{strconv.Itoa(i) + " · " + strconv.Itoa(degrees) + "°", t.muted})
 		}
@@ -625,8 +625,9 @@ func squareNeighbors(t theme) []*panel {
 	panels := make([]*panel, 0, 3)
 	for _, movement := range grid.Movements() {
 		p := view(t, s, 3, 26, "s.Neighbors(Movement"+movement.String()+")")
-		for i, index := range s.Neighbors(movement) {
-			p.cell(index, t.accentSoft)
+		for i, direction := range movement.Directions() {
+			index := s.Neighbor(direction).Point()
+			p.cell(index, directionFill(t, direction))
 			p.label(index, strconv.Itoa(i), t.ink)
 		}
 		p.cell(s.Point(), t.accent)
@@ -635,10 +636,9 @@ func squareNeighbors(t theme) []*panel {
 	}
 
 	toward := view(t, s, 3, 26, "s.DirectionTo(a, MovementCardinal)")
-	directions := grid.MovementCardinal.Directions()
 	for _, index := range s.Range(3, grid.MovementDiagonal) {
 		if direction := s.DirectionTo(index, grid.MovementCardinal); !direction.IsNone() {
-			toward.cell(index, t.sectors[slices.Index(directions, direction)])
+			toward.cell(index, directionFill(t, direction))
 		}
 	}
 	toward.outline(a, t.accent, 2)
@@ -986,6 +986,12 @@ func covered(t theme, caption string, cover func(g *grid.Grid[Tile]) ([]grid.Ind
 	}
 
 	return panels
+}
+
+func directionFill(t theme, direction geom.Direction) string {
+	directions := geom.Directions()
+
+	return t.sectors[slices.Index(directions[:], direction)]
 }
 
 func among(walls []grid.Index) func(grid.Index) bool {
