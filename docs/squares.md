@@ -5,7 +5,9 @@ hexagonal one: an index with the lattice math `geom.Point` does not have, and no
 method whose answer depends on which squares are adjacent takes a `Movement`: `MovementCardinal`
 steps to the four neighbors across an edge, `MovementDiagonal` to all eight.
 
-<sub>Every picture here is drawn from what the package returns for the call beside it.</sub>
+<p align="center">
+<sub>Every picture in this guide is drawn from what the package returns for the call beside it.</sub>
+</p>
 
 ## Usage
 
