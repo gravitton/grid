@@ -1584,11 +1584,11 @@ func ExampleSquare_FieldOfView() {
 	s := Sq(0, 0)
 	walls := blockedBy([]Index{geom.Pt(-2, -2), geom.Pt(-1, -2), geom.Pt(2, -3), geom.Pt(3, 0), geom.Pt(2, 1), geom.Pt(2, 2), geom.Pt(-3, 1), geom.Pt(-1, 3)})
 
-	fmt.Println(len(s.FieldOfView(5, MovementCardinal, walls)), len(s.FieldOfView(5, MovementDiagonal, walls)))
-	fmt.Println(len(s.FieldOfViewSector(5, geom.DirectionUp, 2, MovementDiagonal, walls)), SectorLen(5, 2, MovementDiagonal))
+	fmt.Println(len(s.FieldOfView(4, MovementCardinal, walls)), len(s.FieldOfView(4, MovementDiagonal, walls)))
+	fmt.Println(len(s.FieldOfViewSector(4, geom.DirectionUp, 2, MovementDiagonal, walls)), SectorLen(4, 2, MovementDiagonal))
 	// Output:
-	// 51 84
-	// 21 35
+	// 38 62
+	// 16 24
 }
 
 func ExampleSquare_Point() {

@@ -303,17 +303,17 @@ a.HasLineOfSight(geom.Pt(2, 2), among(geom.Pt(0, 1))) // true, where walking the
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-field-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-field-light.svg">
-  <img alt="The field of view of a square among walls: every square within five steps, seen or hidden, under cardinal and under diagonal movement, and the squares of the cone two turns wide toward up, seen or hidden" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-field-light.svg">
+  <img alt="The field of view of a square among walls: every square within four steps, seen or hidden, under cardinal and under diagonal movement, and the squares of the cone two turns wide toward up, seen or hidden" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-field-light.svg">
 </picture>
 </p>
 
 ```go
 walls := among(geom.Pt(-2, -2), geom.Pt(-1, -2), geom.Pt(2, -3), geom.Pt(3, 0), geom.Pt(2, 1), geom.Pt(2, 2), geom.Pt(-3, 1), geom.Pt(-1, 3))
 
-s.FieldOfView(5, grid.MovementCardinal, walls) // the 51 of the 61 squares within five steps that s sees; also FieldOfViewSeq
-s.FieldOfView(5, grid.MovementDiagonal, walls) // 84 of 121
+s.FieldOfView(4, grid.MovementCardinal, walls) // the 38 of the 41 squares within four steps that s sees; also FieldOfViewSeq
+s.FieldOfView(4, grid.MovementDiagonal, walls) // 62 of 81
 
-s.FieldOfViewSector(5, geom.DirectionUp, 2, grid.MovementDiagonal, walls) // the 21 seen of the 35 of the sector; also FieldOfViewSectorSeq
+s.FieldOfViewSector(4, geom.DirectionUp, 2, grid.MovementDiagonal, walls) // the 16 seen of the 24 of the sector; also FieldOfViewSectorSeq
 ```
 
 `FieldOfView` gives the squares of `Spiral(radius)` that `HasLineOfSight` sees, in that order, and
