@@ -251,6 +251,41 @@ func TestField_AppendPathTo(t *testing.T) {
 	})
 }
 
+func TestField_StepsTo(t *testing.T) {
+	field := walledGrid().FieldBreadthFirst(testStart, walkable)
+
+	t.Run("holds the indices of PathTo", func(t *testing.T) {
+		assert.Equal(t, slices.Collect(field.StepsTo(testGoal).All()), field.PathTo(testGoal))
+	})
+	t.Run("holds the indices of PathTo of a field that weighs its steps", func(t *testing.T) {
+		weighed := weightedGrid().FieldUniformCost(testStart, nil, stepCost)
+
+		assert.Equal(t, slices.Collect(weighed.StepsTo(geom.Pt(4, 0)).All()), weighed.PathTo(geom.Pt(4, 0)))
+	})
+	t.Run("to a cell not reached is the zero Steps", func(t *testing.T) {
+		assert.Equal(t, field.StepsTo(testWall).Len(), 0)
+		assert.Equal(t, Field{}.StepsTo(testStart).Len(), 0)
+	})
+	t.Run("allocates once, its steps, and nothing for the start alone", func(t *testing.T) {
+		assert.Allocates(t, func() {
+			sinkSteps = field.StepsTo(testGoal)
+		}, 1)
+		assert.Allocates(t, func() {
+			sinkSteps = field.StepsTo(testStart)
+		}, 0)
+	})
+}
+
+func BenchmarkField_StepsTo(b *testing.B) {
+	benchmarkGrids(b, func(b *testing.B, g *Grid[int]) {
+		field := g.FieldBreadthFirst(geom.Pt(0, 0), nil)
+
+		for b.Loop() {
+			sinkSteps = field.StepsTo(geom.Pt(63, 63))
+		}
+	})
+}
+
 func TestField_Contains(t *testing.T) {
 	field := walledGrid().FieldBreadthFirst(testStart, walkable)
 

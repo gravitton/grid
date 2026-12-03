@@ -18,7 +18,7 @@ import (
 type Field struct {
 	// size is the size of the grid searched.
 	size geom.Size[int]
-	// topology is the neighbor rule of the grid searched, through which a path is read back.
+	// topology is the neighbor rule of the grid searched, which StepsTo writes its steps in.
 	topology topology
 	// start is the first index the search started from.
 	start Index
@@ -299,6 +299,29 @@ func (f Field) AppendPathTo(dst []Index, index Index) []Index {
 	}
 
 	return f.appendPath(dst, slot)
+}
+
+// StepsTo returns the path of PathTo as the steps between its indices, and the zero Steps for an
+// index the search did not reach.
+func (f Field) StepsTo(index Index) Steps {
+	slot, found := f.lookup(index)
+	if !found {
+		return Steps{}
+	}
+
+	length, width := f.length(slot), f.topology.stepWidth()
+	perWord := 64 / width
+	steps := Steps{topology: f.topology.shared(), end: index, length: length, words: make([]uint64, (length+perWord-2)/perWord)}
+
+	at := index
+	for i := length - 2; i >= 0; i-- {
+		back, backSlot := f.back(at, slot)
+		steps.words[i/perWord] |= uint64(f.topology.neighborPlace(back, at)) << (i % perWord * width)
+		at, slot = back, backSlot
+	}
+	steps.start = at
+
+	return steps
 }
 
 // appendPath appends the path from the nearest start to the slot of an index the search reached,

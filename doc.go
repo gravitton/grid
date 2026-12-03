@@ -78,7 +78,7 @@
 // reuses the rest of what it needs from one search to the next, safe for searches from several
 // goroutines at once; a search returning a path allocates the path alone once a search as large
 // has run, [Grid.FieldFrom] also copies its starts, and a path has the Append form of
-// [Field.PathTo]. What
+// [Field.PathTo] and the packed form of [Field.StepsTo]. What
 // depends on which cells of a region are adjacent builds its result in steps: [Grid.Grow]
 // marks the cells of the grid and gathers what it adds as it goes, [Grid.Shrink] builds a
 // region at every step, and [Grid.IsConnected] and [Grid.Components] mark the indices of the

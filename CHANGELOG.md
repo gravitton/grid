@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `Square.Length` returns the number of steps from the origin under a movement
 - `ParseSquare` returns the square in the form `String` prints
 - `Grid.CoverSegment` and `CoverRay` return the cells a segment or a ray of the world crosses, in order along it and clipped to the grid, and `CoverSegmentSeq` and `CoverRaySeq` walk them
+- `Field.StepsTo` returns a path as `Steps`, the steps between its indices in two bits each on a square grid moving in four directions and three on any other, where an index takes sixteen bytes; `Steps.All` walks it back
 
 ### Changed
 - Require `geometry` v1.24.0

@@ -43,6 +43,17 @@ func newTopology(kind kind, movement Movement) topology {
 	return topology{movement: movement, system: system, steps: [2][]geom.Vector[int]{steps, steps}}
 }
 
+// shared returns the neighbor rule of topologies equal to t, for a value read back through it
+// long after its grid, which points to it rather than holding a copy.
+func (t *topology) shared() *topology {
+	place := 0
+	for topologies[place].movement != t.movement || topologies[place].system != t.system {
+		place++
+	}
+
+	return &topologies[place]
+}
+
 // isHex reports whether the cells are hexagonal.
 func (t *topology) isHex() bool {
 	return !t.system.IsNone()
@@ -52,6 +63,28 @@ func (t *topology) isHex() bool {
 // the kind. The slice is the topology's own and is never written to.
 func (t *topology) offsets(index Index) []geom.Vector[int] {
 	return t.steps[t.parity(index)]
+}
+
+// neighborPlace returns the place of a neighbor of the index among its offsets.
+func (t *topology) neighborPlace(index, neighbor Index) int {
+	offsets := t.offsets(index)
+
+	place := 0
+	for index.Add(offsets[place]) != neighbor {
+		place++
+	}
+
+	return place
+}
+
+// stepWidth returns the bits a step to a neighbor takes: two where an index has four
+// neighbors, three otherwise.
+func (t *topology) stepWidth() int {
+	if len(t.steps[0]) == 4 {
+		return 2
+	}
+
+	return 3
 }
 
 // parity returns which of the two sets of steps the index takes: that of its column where the
@@ -316,4 +349,15 @@ func (t *topology) sight(center Index, radius int, candidates []Index, marks *si
 	}
 
 	Square(center).markSeen(candidates, marks)
+}
+
+// topologies holds every neighbor rule a grid can have: those of square cells under each of its
+// movements, and of hexagonal ones in each coordinate system.
+var topologies = [...]topology{
+	newTopology(kindRect, MovementCardinal),
+	newTopology(kindRect, MovementDiagonal),
+	newTopology(kindHexFlatTop, MovementNone),
+	newTopology(kindHexFlatTopEven, MovementNone),
+	newTopology(kindHexPointyTop, MovementNone),
+	newTopology(kindHexPointyTopEven, MovementNone),
 }

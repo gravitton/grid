@@ -4266,6 +4266,7 @@ var (
 	sinkMatrix    geom.Matrix[float64]
 	sinkFloat     float64
 	sinkField     Field
+	sinkSteps     Steps
 
 	testStart = geom.Pt(0, 0)
 	testGoal  = geom.Pt(4, 4)

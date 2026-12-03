@@ -502,10 +502,11 @@ the same both ways.
 ```go
 reach := g.Reachable(u, 6, walkable, cost) // the 35 cells u reaches for 6 or less
 
-reach.CostTo(p) // 5, true: what it costs to get there
-reach.PathTo(p) // [(5,4) (6,4) (6,5) (7,5) (7,6) (7,7)], from u to p; also AppendPathTo
-reach.Next(p)   // (7,6), true: one step back toward u
-reach.Region()  // the cells to highlight; also All, Len and Contains
+reach.CostTo(p)  // 5, true: what it costs to get there
+reach.PathTo(p)  // [(5,4) (6,4) (6,5) (7,5) (7,6) (7,7)], from u to p; also AppendPathTo
+reach.StepsTo(p) // the same path in two bits a step, for a unit to keep; read back by All
+reach.Next(p)    // (7,6), true: one step back toward u
+reach.Region()   // the cells to highlight; also All, Len and Contains
 
 flow := g.Field(goal, walkable, nil) // every cell with a way to the goal
 flow.Next(geom.Pt(3, 3))             // (3,4), true: the step to take toward the goal
