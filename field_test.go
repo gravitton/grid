@@ -125,6 +125,15 @@ func TestField_Next(t *testing.T) {
 			assert.Equal(t, steps, len(field.PathTo(index))-1, index.String()+": ")
 		}
 	})
+	t.Run("follows the path of a field that weighs its steps", func(t *testing.T) {
+		weighed := weightedGrid().FieldUniformCost(testStart, nil, stepCost)
+		path := weighed.PathTo(geom.Pt(4, 0))
+
+		next, found := weighed.Next(geom.Pt(4, 0))
+
+		assert.True(t, found)
+		assert.Equal(t, next, path[len(path)-2])
+	})
 }
 
 func TestField_CostTo(t *testing.T) {
@@ -291,8 +300,8 @@ func ExampleField() {
 	fmt.Println(field.PathTo(geom.Pt(0, 0)))
 	fmt.Println(field.Contains(geom.Pt(2, 0)), field.Region().Len())
 	// Output:
-	// (0,1) true
+	// (1,0) true
 	// 8 true
-	// [(4,0) (4,1) (4,2) (3,2) (2,2) (1,2) (0,2) (0,1) (0,0)]
+	// [(4,0) (4,1) (4,2) (3,2) (2,2) (1,2) (1,1) (1,0) (0,0)]
 	// false 13
 }

@@ -2954,6 +2954,13 @@ func TestGrid_FieldBreadthFirst(t *testing.T) {
 	testSearchField(t, func(g *Grid[int], passable func(Cell[int]) bool) Field {
 		return g.FieldBreadthFirst(testStart, passable)
 	})
+	t.Run("allocates its chunk table, its corners and its links with their steps", func(t *testing.T) {
+		g := NewRect[int](geom.Sz(64, 64), geom.Sz(32.0, 32.0))
+
+		assert.Allocates(t, func() {
+			sinkField = g.FieldBreadthFirst(testStart, nil)
+		}, 3)
+	})
 }
 
 func BenchmarkGrid_FieldBreadthFirst(b *testing.B) {
@@ -3785,19 +3792,27 @@ func testSearch(t *testing.T, search func(g *Grid[int], passable func(Cell[int])
 			}
 		}
 	})
-	t.Run("allocates no more on a long path than on a short one, but for its buffers", func(t *testing.T) {
-		small := NewRect[int](geom.Sz(8, 8), geom.Sz(32.0, 32.0))
-		large := NewRect[int](geom.Sz(64, 64), geom.Sz(32.0, 32.0))
+	t.Run("follows a detour through chunks far from both ends", func(t *testing.T) {
+		g := NewRect[int](geom.Sz(64, 64), geom.Sz(32.0, 32.0))
+		for y := range 63 {
+			g.Cell(geom.Pt(2, y)).Set(1)
+		}
 
-		short := testing.AllocsPerRun(5, func() {
-			sinkPoints = search(small, walkable)
-		})
-		long := testing.AllocsPerRun(5, func() {
-			sinkPoints = search(large, walkable)
-		})
+		path := search(g, walkable)
 
-		assert.LessOrEqual(t, short, 12.0)
-		assert.LessOrEqual(t, long, 24.0)
+		assert.Equal(t, path[0], testStart)
+		assert.Equal(t, path[len(path)-1], testGoal)
+		assert.Contains(t, path, geom.Pt(2, 63))
+	})
+	t.Run("allocates once, its path, where a search as large went before", func(t *testing.T) {
+		for name, g := range map[string]*Grid[int]{
+			"small": NewRect[int](geom.Sz(8, 8), geom.Sz(32.0, 32.0)),
+			"large": NewRect[int](geom.Sz(64, 64), geom.Sz(32.0, 32.0)),
+		} {
+			assert.Allocates(t, func() {
+				sinkPoints = search(g, walkable)
+			}, 1, name+": ")
+		}
 	})
 }
 
@@ -3805,6 +3820,19 @@ func testSearch(t *testing.T, search func(g *Grid[int], passable func(Cell[int])
 func testSearchField(t *testing.T, field func(g *Grid[int], passable func(Cell[int]) bool) Field) {
 	t.Run("nil callbacks reach every cell", func(t *testing.T) {
 		assert.Equal(t, field(walledGrid(), nil).Len(), 25)
+	})
+	t.Run("keeps what it found while paths searched after it reuse their room", func(t *testing.T) {
+		g := walledGrid()
+		reached := field(g, walkable)
+		expected := reached.Region()
+
+		for range 3 {
+			sinkPoints = g.Path(testGoal, testStart, nil, nil)
+			sinkPoints = g.Path(testGoal, testStart, nil, climbCost)
+		}
+
+		assertRegion(t, reached.Region(), expected)
+		assert.Equal(t, reached.PathTo(testGoal), field(g, walkable).PathTo(testGoal))
 	})
 	t.Run("holds the start", func(t *testing.T) {
 		reached := field(walledGrid(), walkable)

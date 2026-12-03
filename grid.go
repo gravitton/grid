@@ -1041,68 +1041,95 @@ func (g *Grid[T]) blockedIndex(blocked func(Cell[T]) bool) func(Index) bool {
 // found. A cost below one per step can make the path costlier than the cheapest. It panics for a
 // cost that is negative or NaN.
 func (g *Grid[T]) Path(start, goal Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) []Index {
-	return g.astar(start, goal, passable, cost).PathTo(goal)
+	work := takeScratch()
+	defer work.release()
+
+	return work.pathTo(g.astar(work, start, goal, passable, cost), goal)
 }
 
 // PathBreadthFirst returns the path of the fewest steps from start to goal, both included,
 // or nil where none is found.
 func (g *Grid[T]) PathBreadthFirst(start, goal Index, passable func(Cell[T]) bool) []Index {
-	return g.breadthFirstSearch([]Index{start}, &goal, math.Inf(1), passable).PathTo(goal)
+	work := takeScratch()
+	defer work.release()
+
+	return work.pathTo(g.breadthFirstSearch(work, []Index{start}, &goal, math.Inf(1), passable), goal)
 }
 
 // PathUniformCost returns the cheapest path from start to goal, both included, or nil where
 // none is found. Uniform cost search is also known as Dijkstra's algorithm. It panics for a
 // cost that is negative or NaN.
 func (g *Grid[T]) PathUniformCost(start, goal Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) []Index {
-	return g.uniformCostSearch([]Index{start}, &goal, math.Inf(1), passable, cost).PathTo(goal)
+	work := takeScratch()
+	defer work.release()
+
+	return work.pathTo(g.uniformCostSearch(work, []Index{start}, &goal, math.Inf(1), passable, cost), goal)
 }
 
 // PathGreedyBestFirst returns a path from start to goal, both included, or nil where none is
 // found, heading for the cell nearest to the goal at every step. The path is not always the
 // shortest.
 func (g *Grid[T]) PathGreedyBestFirst(start, goal Index, passable func(Cell[T]) bool) []Index {
-	return g.greedyBestFirstSearch(start, goal, passable).PathTo(goal)
+	work := takeScratch()
+	defer work.release()
+
+	return work.pathTo(g.greedyBestFirstSearch(work, start, goal, passable), goal)
 }
 
 // PathAStar returns a path from start to goal, both included, or nil where none is found. The
 // path is the cheapest where every step costs at least one; a cheaper step can make it costlier.
 // It panics for a cost that is negative or NaN.
 func (g *Grid[T]) PathAStar(start, goal Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) []Index {
-	return g.astar(start, goal, passable, cost).PathTo(goal)
+	work := takeScratch()
+	defer work.release()
+
+	return work.pathTo(g.astar(work, start, goal, passable, cost), goal)
 }
 
 // Field returns the field of every cell reached from start, with the cheapest way to each. It
 // panics for a cost that is negative or NaN.
 func (g *Grid[T]) Field(start Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
+	work := takeScratch()
+	defer work.release()
+
 	if cost == nil {
-		return g.breadthFirstSearch([]Index{start}, nil, math.Inf(1), passable)
+		return g.breadthFirstSearch(work, []Index{start}, nil, math.Inf(1), passable)
 	}
 
-	return g.uniformCostSearch([]Index{start}, nil, math.Inf(1), passable, cost)
+	return g.uniformCostSearch(work, []Index{start}, nil, math.Inf(1), passable, cost)
 }
 
 // FieldBreadthFirst returns the field of every cell reached from start, with the fewest
 // steps to each, whatever a step costs.
 func (g *Grid[T]) FieldBreadthFirst(start Index, passable func(Cell[T]) bool) Field {
-	return g.breadthFirstSearch([]Index{start}, nil, math.Inf(1), passable)
+	work := takeScratch()
+	defer work.release()
+
+	return g.breadthFirstSearch(work, []Index{start}, nil, math.Inf(1), passable)
 }
 
 // FieldUniformCost returns the field of every cell reached from start, with the cheapest
 // way to each. Uniform cost search is also known as Dijkstra's algorithm. It panics for a cost
 // that is negative or NaN.
 func (g *Grid[T]) FieldUniformCost(start Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
-	return g.uniformCostSearch([]Index{start}, nil, math.Inf(1), passable, cost)
+	work := takeScratch()
+	defer work.release()
+
+	return g.uniformCostSearch(work, []Index{start}, nil, math.Inf(1), passable, cost)
 }
 
 // FieldFrom returns the field of every cell reached from the starts, with the cheapest way to
 // each from the nearest of them; of several as near, any one. A start outside the grid or not
 // passable is left out. It panics for a cost that is negative or NaN.
 func (g *Grid[T]) FieldFrom(starts Region, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
+	work := takeScratch()
+	defer work.release()
+
 	if cost == nil {
-		return g.breadthFirstSearch(starts.Elements(), nil, math.Inf(1), passable)
+		return g.breadthFirstSearch(work, starts.Elements(), nil, math.Inf(1), passable)
 	}
 
-	return g.uniformCostSearch(starts.Elements(), nil, math.Inf(1), passable, cost)
+	return g.uniformCostSearch(work, starts.Elements(), nil, math.Inf(1), passable, cost)
 }
 
 // Reachable returns the field of the cells reached from start for at most budget, the search
@@ -1114,28 +1141,28 @@ func (g *Grid[T]) Reachable(start Index, budget float64, passable func(Cell[T]) 
 		return Field{}
 	}
 
+	work := takeScratch()
+	defer work.release()
+
 	if cost == nil {
-		return g.breadthFirstSearch([]Index{start}, nil, budget, passable)
+		return g.breadthFirstSearch(work, []Index{start}, nil, budget, passable)
 	}
 
-	return g.uniformCostSearch([]Index{start}, nil, budget, passable, cost)
+	return g.uniformCostSearch(work, []Index{start}, nil, budget, passable, cost)
 }
 
 // breadthFirstSearch walks outward from the starts a ring at a time, to the goal where one is
 // given and no more steps than the budget. Its queue holds the nodes of the ring it walks and of
 // the next, never every node reached.
-func (g *Grid[T]) breadthFirstSearch(starts []Index, goal *Index, budget float64, passable func(Cell[T]) bool) Field {
+func (g *Grid[T]) breadthFirstSearch(work *scratch, starts []Index, goal *Index, budget float64, passable func(Cell[T]) bool) Field {
 	passable = orAny(passable)
 
 	if goal != nil && !g.admits(*goal, passable) {
 		return Field{}
 	}
 
-	work := takeScratch()
-	defer work.release()
-
 	queue := work.queue()
-	field := g.seedField(starts, goal, budget, false, passable, queue)
+	field := g.seedField(work, starts, goal, budget, false, goal != nil, passable, queue)
 	if queue.IsEmpty() || (goal != nil && field.Contains(*goal)) {
 		return field
 	}
@@ -1173,28 +1200,26 @@ func (g *Grid[T]) breadthFirstSearch(starts []Index, goal *Index, budget float64
 
 // uniformCostSearch expands the cheapest cell reached so far from the starts, to the goal where
 // one is given and no further than the budget.
-func (g *Grid[T]) uniformCostSearch(starts []Index, goal *Index, budget float64, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
+func (g *Grid[T]) uniformCostSearch(work *scratch, starts []Index, goal *Index, budget float64, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
 	passable = orAny(passable)
-	cost = costOrUnit(cost)
 
 	if goal != nil && !g.admits(*goal, passable) {
 		return Field{}
 	}
 
-	work := takeScratch()
-	defer work.release()
-
 	seeded := work.queue()
-	field := g.seedField(starts, goal, budget, true, passable, seeded)
+	field := g.seedField(work, starts, goal, budget, cost != nil, true, passable, seeded)
 
-	open := work.frontier()
+	open := work.frontier(cost == nil, 0)
 	for _, start := range seeded.All() {
 		open.push(start.slot, 0, 0)
 	}
 
 	for open.len() > 0 {
-		slot, priority := open.pop()
-		if priority > field.costs[slot] {
+		item := open.pop()
+		slot := item.slot
+		paid := field.cost(slot)
+		if item.priority > paid {
 			continue
 		}
 
@@ -1208,14 +1233,14 @@ func (g *Grid[T]) uniformCostSearch(starts []Index, goal *Index, budget float64,
 			if !g.Contains(next) || !passable(g.Cell(next)) {
 				continue
 			}
-
-			reached := field.costs[slot] + checkedCost(cost, g.Cell(current), g.Cell(next))
-			if reached > budget {
-				continue
+			to, beside := field.slotBeside(next, node{current, slot})
+			if !beside {
+				to = field.claim(next)
 			}
 
-			if improved, ok := field.improve(next, slot, reached); ok {
-				open.push(improved, reached, 0)
+			reached := paid + g.stepCost(cost, current, next)
+			if reached <= budget && field.improve(to, slot, reached) {
+				open.push(to, reached, 0)
 			}
 		}
 	}
@@ -1224,27 +1249,24 @@ func (g *Grid[T]) uniformCostSearch(starts []Index, goal *Index, budget float64,
 }
 
 // greedyBestFirstSearch expands the cell reached so far that is nearest to the goal.
-func (g *Grid[T]) greedyBestFirstSearch(start, goal Index, passable func(Cell[T]) bool) Field {
+func (g *Grid[T]) greedyBestFirstSearch(work *scratch, start, goal Index, passable func(Cell[T]) bool) Field {
 	passable = orAny(passable)
 
 	if !g.checkPath(start, goal, passable) {
 		return Field{}
 	}
 
-	field := newField(g.Size(), start, false, g.searchRadius(start, &goal, math.Inf(1)))
+	field := work.field(g.Size(), g.topology, start, false, true, g.searchRoom(start, &goal, math.Inf(1)))
 	slot := field.seed(start)
 	if start == goal {
 		return field
 	}
 
-	work := takeScratch()
-	defer work.release()
-
-	open := work.frontier()
+	open := work.frontier(false, 0)
 	open.push(slot, 0, 0)
 
 	for open.len() > 0 {
-		slot, _ := open.pop()
+		slot := open.pop().slot
 		current := field.index(slot)
 
 		for _, offset := range g.topology.offsets(current) {
@@ -1274,28 +1296,28 @@ func (g *Grid[T]) greedyBestFirstSearch(start, goal Index, passable func(Cell[T]
 }
 
 // astar expands the cell whose cost so far and distance to the goal sum to the least.
-func (g *Grid[T]) astar(start, goal Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
+func (g *Grid[T]) astar(work *scratch, start, goal Index, passable func(Cell[T]) bool, cost func(current, next Cell[T]) float64) Field {
 	passable = orAny(passable)
-	cost = costOrUnit(cost)
 
 	if !g.checkPath(start, goal, passable) {
 		return Field{}
 	}
 
-	field := newField(g.Size(), start, true, g.searchRadius(start, &goal, math.Inf(1)))
+	field := work.field(g.Size(), g.topology, start, cost != nil, true, g.searchRoom(start, &goal, math.Inf(1)))
 
-	work := takeScratch()
-	defer work.release()
-
-	open := work.frontier()
-	open.push(field.seed(start), 0, 0)
+	remaining, square := g.Distance(start, goal), !g.topology.isHex()
+	open := work.frontier(cost == nil, float64(remaining))
+	open.push(field.seed(start), float64(remaining), int32(remaining))
 
 	for open.len() > 0 {
-		slot, priority := open.pop()
-		current := field.index(slot)
-		if priority > field.costs[slot]+g.heuristic(current, goal) {
+		item := open.pop()
+		slot := item.slot
+		paid := field.cost(slot)
+		if item.priority > paid+float64(item.tie) {
 			continue
 		}
+
+		current := field.index(slot)
 		if current == goal {
 			break
 		}
@@ -1305,11 +1327,15 @@ func (g *Grid[T]) astar(start, goal Index, passable func(Cell[T]) bool, cost fun
 			if !g.Contains(next) || !passable(g.Cell(next)) {
 				continue
 			}
+			to, beside := field.slotBeside(next, node{current, slot})
+			if !beside {
+				to = field.claim(next)
+			}
 
-			reached := field.costs[slot] + checkedCost(cost, g.Cell(current), g.Cell(next))
-			if improved, ok := field.improve(next, slot, reached); ok {
-				remaining := g.Distance(next, goal)
-				open.push(improved, reached+float64(remaining), int32(remaining))
+			reached := paid + g.stepCost(cost, current, next)
+			if field.improve(to, slot, reached) {
+				remaining := g.heuristicSteps(next, goal, square)
+				open.push(to, reached+float64(remaining), int32(remaining))
 			}
 		}
 	}
@@ -1317,17 +1343,32 @@ func (g *Grid[T]) astar(start, goal Index, passable func(Cell[T]) bool, cost fun
 	return field
 }
 
+// stepCost returns what a step from current to next costs, one where cost is nil.
+func (g *Grid[T]) stepCost(cost func(current, next Cell[T]) float64, current, next Index) float64 {
+	if cost == nil {
+		return 1
+	}
+
+	return g.weighStep(cost, current, next)
+}
+
+// weighStep returns what cost charges for a step from current to next, apart from stepCost so
+// that stepCost is small enough to inline.
+func (g *Grid[T]) weighStep(cost func(current, next Cell[T]) float64, current, next Index) float64 {
+	return checkedCost(cost, g.Cell(current), g.Cell(next))
+}
+
 // seedField returns a field holding the starts inside the grid that passable admits, with their
 // nodes pushed to the back of queue, and the empty field where it admits none. The field makes room at
 // first around the first of them.
-func (g *Grid[T]) seedField(starts []Index, goal *Index, budget float64, weighted bool, passable func(Cell[T]) bool, queue *container.Deque[node]) Field {
+func (g *Grid[T]) seedField(work *scratch, starts []Index, goal *Index, budget float64, weighted, linked bool, passable func(Cell[T]) bool, queue *container.Deque[node]) Field {
 	var field Field
 	for _, start := range starts {
 		if !g.admits(start, passable) {
 			continue
 		}
 		if field.IsEmpty() {
-			field = newField(g.Size(), start, weighted, g.searchRadius(start, goal, budget))
+			field = work.field(g.Size(), g.topology, start, weighted, linked, g.searchRoom(start, goal, budget))
 		}
 
 		queue.PushBack(node{start, field.seed(start)})
@@ -1336,18 +1377,34 @@ func (g *Grid[T]) seedField(starts []Index, goal *Index, budget float64, weighte
 	return field
 }
 
-// searchRadius returns how far from start a search is expected to reach, for the room its field
-// makes at first: the budget where it is finite, the distance to the goal where one is given,
-// and -1 for the whole grid.
-func (g *Grid[T]) searchRadius(start Index, goal *Index, budget float64) int {
+// searchRoom returns the number of chunks a search from start is expected to touch, for the
+// room its field makes at first: those within the budget where it is finite, twice those a
+// straight way to the goal crosses where one is given, and every chunk of the grid otherwise. A
+// search to a goal mostly walks a band toward it, so room for the whole grid would be zeroed and
+// never used; one that strays further grows its field.
+func (g *Grid[T]) searchRoom(start Index, goal *Index, budget float64) int {
 	if !math.IsInf(budget, 1) {
-		return int(min(budget, float64(g.Width()+g.Height())))
+		radius := int(min(budget, float64(g.Width()+g.Height())))
+		across := (min(start.X+radius, g.Width()-1) >> chunkShift) - (max(start.X-radius, 0) >> chunkShift) + 1
+		down := (min(start.Y+radius, g.Height()-1) >> chunkShift) - (max(start.Y-radius, 0) >> chunkShift) + 1
+
+		return across * down
 	}
 	if goal != nil {
-		return g.Distance(start, *goal)
+		return 2 * (geom.Abs(goal.X>>chunkShift-start.X>>chunkShift) + geom.Abs(goal.Y>>chunkShift-start.Y>>chunkShift) + 1)
 	}
 
-	return -1
+	return math.MaxInt
+}
+
+// heuristicSteps returns the steps from current to goal, measured inline where the cells are
+// square, since A* measures them at every cell it reaches.
+func (g *Grid[T]) heuristicSteps(current, goal Index, square bool) int {
+	if square {
+		return g.topology.squareDistance(current, goal)
+	}
+
+	return g.Distance(current, goal)
 }
 
 // heuristic returns the least a path from current to goal can cost at one per step.

@@ -71,7 +71,19 @@ func (t *topology) distance(from, to Index) int {
 		return t.system.From(from).DistanceTo(t.system.From(to))
 	}
 
-	return Square(from).DistanceTo(to, t.movement)
+	return t.squareDistance(from, to)
+}
+
+// squareDistance is distance for square cells, small enough to inline where a caller knows the
+// cells are square: the steps under MovementDiagonal, and under MovementCardinal otherwise, as
+// a grid of square cells moves under one of the two.
+func (t *topology) squareDistance(from, to Index) int {
+	dx, dy := geom.Abs(from.X-to.X), geom.Abs(from.Y-to.Y)
+	if t.movement == MovementDiagonal {
+		return max(dx, dy)
+	}
+
+	return dx + dy
 }
 
 // rangeLen returns the number of indices within radius of an index.

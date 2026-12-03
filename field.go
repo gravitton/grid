@@ -18,6 +18,8 @@ import (
 type Field struct {
 	// size is the size of the grid searched.
 	size geom.Size[int]
+	// topology is the neighbor rule of the grid searched, through which a path is read back.
+	topology topology
 	// start is the first index the search started from.
 	start Index
 
@@ -28,10 +30,16 @@ type Field struct {
 	chunks []int32
 	// corners holds, for every chunk the search touched, the index at its top-left corner.
 	corners []Index
-	// links holds the step back and the steps of every slot of the chunks touched, a chunk
-	// after another in the order they were touched.
-	links []link
-	// costs holds the cost of reaching every slot of links, and is nil for a search that counts
+	// steps holds, for every slot of the chunks touched, a chunk after another in the order they
+	// were touched, one more than the steps from the nearest start, zero where the search did not
+	// reach it, and is nil for a search that weighs its steps. Without links a path is read back
+	// by the neighbors one step nearer, the one a cell was reached from among them.
+	steps []int32
+	// from holds, for every slot of the chunks touched, one more than the slot stepped from: zero
+	// where the search did not reach it and the slot itself at a start. It is nil for a
+	// breadth-first field returned rather than read for a path.
+	from []int32
+	// costs holds the cost of reaching every slot of from, and is nil for a search that counts
 	// steps.
 	costs []float64
 
@@ -39,43 +47,57 @@ type Field struct {
 	reached int
 }
 
-// newField returns a field over a grid of the given size holding nothing yet, with room for
-// costs where the search weighs its steps, and at first for the chunks within the radius of
-// the start, every chunk for a negative one.
-func newField(size geom.Size[int], start Index, weighted bool, radius int) Field {
-	columns := (size.Width + chunkMask) >> chunkShift
-	rows := (size.Height + chunkMask) >> chunkShift
-
-	room := columns * rows
-	if radius >= 0 {
-		across := (min(start.X+radius, size.Width-1) >> chunkShift) - (max(start.X-radius, 0) >> chunkShift) + 1
-		down := (min(start.Y+radius, size.Height-1) >> chunkShift) - (max(start.Y-radius, 0) >> chunkShift) + 1
-		room = across * down
-	}
+// newField returns a field over a grid of the given size and neighbor rule holding nothing yet,
+// with room for links and costs where the search weighs its steps, for steps where it counts
+// them and for links too where they are linked, at first for the given number of chunks, every
+// chunk of the grid at most. Links and steps share one allocation, each capped where the other
+// starts.
+func newField(size geom.Size[int], topology topology, start Index, weighted, linked bool, room int) Field {
+	columns, rows := chunkTableSize(size)
+	room = min(room, columns*rows)
 
 	f := Field{
-		size:    size,
-		start:   start,
-		columns: columns,
-		chunks:  make([]int32, columns*rows),
-		corners: make([]Index, 0, room),
-		links:   make([]link, 0, room*chunkCells),
+		size:     size,
+		topology: topology,
+		start:    start,
+		columns:  columns,
+		chunks:   make([]int32, columns*rows),
+		corners:  make([]Index, 0, room),
 	}
-	if weighted {
-		f.costs = make([]float64, 0, room*chunkCells)
+	switch {
+	case weighted:
+		f.from, f.costs = make([]int32, 0, room*chunkCells), make([]float64, 0, room*chunkCells)
+	case linked:
+		slots := make([]int32, 2*room*chunkCells)
+		f.from, f.steps = slots[:0:room*chunkCells], slots[room*chunkCells:room*chunkCells]
+	default:
+		f.steps = make([]int32, 0, room*chunkCells)
 	}
 
 	return f
 }
 
-// seed records a start of the search, marked by a link to its own slot, and returns its slot.
+// chunkTableSize returns the number of chunks across and down a grid of the given size.
+func chunkTableSize(size geom.Size[int]) (columns, rows int) {
+	return (size.Width + chunkMask) >> chunkShift, (size.Height + chunkMask) >> chunkShift
+}
+
+// seed records a start of the search, at no steps or marked as stepped from its own slot, and
+// returns its slot.
 func (f *Field) seed(start Index) int32 {
 	if f.reached == 0 {
 		f.start = start
 	}
 
 	slot := f.claim(start)
-	f.links[slot].from = slot + 1
+	if f.from != nil {
+		f.from[slot] = slot + 1
+	}
+	if f.costs != nil {
+		f.costs[slot] = 0
+	} else {
+		f.steps[slot] = 1
+	}
 	f.reached++
 
 	return slot
@@ -117,7 +139,7 @@ func (f Field) All() iter.Seq[Index] {
 				}
 
 				for y := row << chunkShift; y < min((row+1)<<chunkShift, f.size.Height); y++ {
-					if f.links[f.slotIn(place, geom.Pt(x, y))].from != 0 && !yield(geom.Pt(x, y)) {
+					if f.reaches(f.slotIn(place, geom.Pt(x, y))) && !yield(geom.Pt(x, y)) {
 						return
 					}
 				}
@@ -140,36 +162,56 @@ func (f Field) touched() (first, last Index) {
 
 // reaches reports whether the search reached the slot.
 func (f *Field) reaches(slot int32) bool {
-	return f.links[slot].from != 0
+	if f.steps != nil {
+		return f.steps[slot] != 0
+	}
+
+	return f.from[slot] != 0
 }
 
-// reach records that the slot, which the search had not reached, is reached from another.
+// reach records that the slot, which a search counting steps had not reached, is reached from
+// another.
 func (f *Field) reach(slot, from int32) {
-	f.links[slot] = link{from: from + 1, steps: f.links[from].steps + 1}
+	if f.from != nil {
+		f.from[slot] = from + 1
+	}
+	f.steps[slot] = f.steps[from] + 1
 	f.reached++
 }
 
-// improve records that index is reached from the slot at the given cost, where the cost is
-// finite and the search had not reached it or had paid more, and returns its slot and whether
-// it did.
-func (f *Field) improve(index Index, from int32, cost float64) (int32, bool) {
-	if math.IsInf(cost, 1) {
-		return 0, false
+// improve records that the slot is reached from another at the given cost, where the cost is
+// finite and the search had not reached it or had paid more, and reports whether it did. A
+// search that improves on what it found keeps links.
+func (f *Field) improve(slot, from int32, cost float64) bool {
+	if cost > math.MaxFloat64 {
+		return false
 	}
-
-	slot := f.claim(index)
 
 	switch {
-	case f.links[slot].from == 0:
+	case f.from[slot] == 0:
 		f.reached++
-	case cost >= f.costs[slot]:
-		return 0, false
+	case cost >= f.cost(slot):
+		return false
 	}
 
-	f.links[slot] = link{from: from + 1, steps: f.links[from].steps + 1}
-	f.costs[slot] = cost
+	f.from[slot] = from + 1
+	if f.costs != nil {
+		f.costs[slot] = cost
+	} else {
+		f.steps[slot] = int32(cost) + 1
+	}
 
-	return slot, true
+	return true
+}
+
+// cost returns what the search paid to reach the slot, the number of steps where it did not
+// weigh them.
+func (f *Field) cost(slot int32) float64 {
+	if f.costs != nil {
+		return f.costs[slot]
+	}
+
+	return float64(f.steps[slot] - 1)
 }
 
 // claim returns the slot of an index inside the grid, giving its chunk room in the slices of
@@ -179,13 +221,30 @@ func (f *Field) claim(index Index) int32 {
 	if f.chunks[chunk] == 0 {
 		f.corners = append(f.corners, geom.Pt(index.X&^chunkMask, index.Y&^chunkMask))
 		f.chunks[chunk] = int32(len(f.corners))
-		f.links = slices.Grow(f.links, chunkCells)[:len(f.links)+chunkCells]
+		if f.from != nil {
+			f.from = growChunk(f.from)
+			clear(f.from[len(f.from)-chunkCells:])
+		}
 		if f.costs != nil {
-			f.costs = slices.Grow(f.costs, chunkCells)[:len(f.costs)+chunkCells]
+			f.costs = growChunk(f.costs)
+		} else {
+			f.steps = growChunk(f.steps)
+			clear(f.steps[len(f.steps)-chunkCells:])
 		}
 	}
 
 	return f.slotIn(f.chunks[chunk], index)
+}
+
+// growChunk returns the slots of a field extended by a chunk, doubling the room where it has
+// none left, so a search that outgrows its first guess copies what it holds a few times, not
+// at every few chunks.
+func growChunk[E any](slots []E) []E {
+	if cap(slots)-len(slots) < chunkCells {
+		slots = slices.Grow(slots, max(len(slots), chunkCells))
+	}
+
+	return slots[:len(slots)+chunkCells]
 }
 
 // slotBeside returns the slot of an index beside a node, read off the slot of the node, and
@@ -202,11 +261,13 @@ func (f Field) slotBeside(index Index, beside node) (int32, bool) {
 // for an index the search did not reach.
 func (f Field) Next(index Index) (Index, bool) {
 	slot, found := f.lookup(index)
-	if !found || f.links[slot].from-1 == slot {
+	if !found || f.isStart(slot) {
 		return Index{}, false
 	}
 
-	return f.index(f.links[slot].from - 1), true
+	next, _ := f.back(index, slot)
+
+	return next, true
 }
 
 // CostTo returns what the search paid to reach the index, the number of steps where it did not
@@ -216,11 +277,7 @@ func (f Field) CostTo(index Index) (float64, bool) {
 	if !found {
 		return 0, false
 	}
-	if f.costs != nil {
-		return f.costs[slot], true
-	}
-
-	return float64(f.links[slot].steps), true
+	return f.cost(slot), true
 }
 
 // PathTo returns the path the search found from the nearest start to the index, both included,
@@ -231,7 +288,7 @@ func (f Field) PathTo(index Index) []Index {
 		return nil
 	}
 
-	return f.appendPath(make([]Index, 0, f.links[slot].steps+1), slot)
+	return f.appendPath(make([]Index, 0, f.length(slot)), slot)
 }
 
 // AppendPathTo appends the indices of PathTo to dst and returns the extended slice.
@@ -244,16 +301,73 @@ func (f Field) AppendPathTo(dst []Index, index Index) []Index {
 	return f.appendPath(dst, slot)
 }
 
-// appendPath appends the path from the nearest start to the slot of an index the search reached.
+// appendPath appends the path from the nearest start to the slot of an index the search reached,
+// following the links in a loop of their own where the field keeps them, since a path search
+// reads every path through here.
 func (f Field) appendPath(dst []Index, slot int32) []Index {
-	start, length := len(dst), int(f.links[slot].steps)+1
+	start, length := len(dst), f.length(slot)
 	dst = slices.Grow(dst, length)[:start+length]
-	for i := len(dst) - 1; i >= start; i-- {
-		dst[i] = f.index(slot)
-		slot = f.links[slot].from - 1
+
+	if f.from != nil {
+		for i := len(dst) - 1; i >= start; i-- {
+			dst[i] = f.index(slot)
+			slot = f.from[slot] - 1
+		}
+
+		return dst
 	}
 
+	at := f.index(slot)
+	for i := len(dst) - 1; i > start; i-- {
+		dst[i] = at
+		at, slot = f.back(at, slot)
+	}
+	dst[start] = at
+
 	return dst
+}
+
+// back returns the index one step nearer the start of the path to an index the search reached,
+// with its slot: the one stepped from where the field keeps links, and otherwise the first
+// neighbor, in the order of the directions, one step nearer a start.
+func (f Field) back(index Index, slot int32) (Index, int32) {
+	if f.from != nil {
+		from := f.from[slot] - 1
+		return f.index(from), from
+	}
+
+	offsets := f.topology.offsets(index)
+	for place := 0; ; place++ {
+		neighbor := index.Add(offsets[place])
+		if nearer, found := f.lookup(neighbor); found && f.steps[nearer] == f.steps[slot]-1 {
+			return neighbor, nearer
+		}
+	}
+}
+
+// isStart reports whether the slot is that of a start of the search.
+func (f Field) isStart(slot int32) bool {
+	if f.steps != nil {
+		return f.steps[slot] == 1
+	}
+
+	return f.from[slot]-1 == slot
+}
+
+// length returns the number of indices on the path to the slot of an index the search reached,
+// its ends included, counted by walking it where the search weighed its steps.
+func (f Field) length(slot int32) int {
+	if f.steps != nil {
+		return int(f.steps[slot])
+	}
+
+	length := 1
+	for f.from[slot]-1 != slot {
+		slot = f.from[slot] - 1
+		length++
+	}
+
+	return length
 }
 
 // Contains reports whether the search reached the index.
@@ -281,7 +395,7 @@ func (f Field) lookup(index Index) (int32, bool) {
 
 	slot := f.slotIn(place, index)
 
-	return slot, f.links[slot].from != 0
+	return slot, f.reaches(slot)
 }
 
 // slotIn returns the slot of an index in the chunk at the given place, one more than its place
