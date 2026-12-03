@@ -50,25 +50,38 @@ var (
 	diagonal = rect(grid.MovementDiagonal)
 )
 
+type scale struct {
+	square  float64
+	diamond float64
+	flat    float64
+	pointy  float64
+}
+
+var (
+	small  = scale{square: 17, diamond: 25, flat: 19, pointy: 17}
+	medium = scale{square: 28, diamond: 41, flat: 32, pointy: 28}
+	large  = scale{square: 48, diamond: 68, flat: 54, pointy: 48}
+)
+
 type layout struct {
 	name  string
 	build builder
 	width float64
 }
 
-func layouts(square, diamond, flat, pointy float64) []layout {
+func layouts() []layout {
 	return []layout{
-		{"NewRect", cardinal, square},
-		{"NewIsometric", isometric(grid.MovementCardinal), diamond},
-		{"NewHexFlatTop", hexFlatTop, flat},
-		{"NewHexPointyTop", hexPointyTop, pointy},
+		{"NewRect", cardinal, large.square},
+		{"NewIsometric", isometric(grid.MovementCardinal), large.diamond},
+		{"NewHexFlatTop", hexFlatTop, large.flat},
+		{"NewHexPointyTop", hexPointyTop, large.pointy},
 	}
 }
 
 func grids(t theme) []*panel {
 	panels := make([]*panel, 0, 4)
-	for _, l := range layouts(28, 48, 32, 30) {
-		g := l.build(geom.Sz(5, 4), l.width)
+	for _, l := range layouts() {
+		g := l.build(geom.Sz(4, 3), l.width)
 		p := backdrop(t, g, "grid."+l.name)
 		for cell := range g.All() {
 			p.coordinate(cell.Index(), 9.5)
@@ -85,17 +98,17 @@ func world(t theme) []*panel {
 	colors := []string{t.accent, t.cool, t.leaf, t.muted}
 
 	panels := make([]*panel, 0, 4)
-	for _, l := range layouts(32, 52, 36, 34) {
+	for _, l := range layouts() {
 		g := l.build(geom.Sz(4, 3), l.width)
 		p := newPanel(t, g, "g.IndexAt(point)")
 		p.note = l.name
 		bounds := g.Bounds()
-		for y := bounds.Min.Y + 2; y < bounds.Max.Y; y += 5 {
-			for x := bounds.Min.X + 2; x < bounds.Max.X; x += 5 {
+		for y := bounds.Min.Y + 3; y < bounds.Max.Y; y += 7 {
+			for x := bounds.Min.X + 3; x < bounds.Max.X; x += 7 {
 				at := geom.Pt(x, y)
 				index := g.IndexAt(at)
 				if g.Contains(index) {
-					p.circle(at, 1.3, style{fill: colors[geom.FloorMod(index.X, 2)+2*geom.FloorMod(index.Y, 2)]})
+					p.circle(at, 1.6, style{fill: colors[geom.FloorMod(index.X, 2)+2*geom.FloorMod(index.Y, 2)]})
 				}
 			}
 		}
@@ -109,10 +122,10 @@ func world(t theme) []*panel {
 }
 
 func coverBox(t theme) []*panel {
-	box := geom.BoxFromMin(geom.Pt(40.0, 20.0), geom.Sz(36.0, 28.0))
+	box := geom.BoxFromMin(geom.Pt(60.0, 30.0), geom.Sz(54.0, 42.0))
 
 	panels := make([]*panel, 0, 4)
-	for _, l := range layouts(32, 52, 36, 34) {
+	for _, l := range layouts() {
 		g := l.build(geom.Sz(4, 3), l.width)
 		p := backdrop(t, g, "g.CoverBox(box)")
 		p.note = l.name
@@ -125,20 +138,29 @@ func coverBox(t theme) []*panel {
 }
 
 func coverSegment(t theme) []*panel {
-	segment := geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))
+	segment := geom.Seg(geom.Pt(15.0, 15.0), geom.Pt(180.0, 75.0))
 
-	return covered(t, "g.CoverSegment(s)", func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64]) {
-		return g.CoverSegment(segment), segment
+	return covered(t, "g.CoverSegment(s)", func(p *panel) []grid.Index {
+		return p.grid.CoverSegment(segment)
+	}, func(p *panel) {
+		mark := style{stroke: t.cool, width: 2}
+		p.line(segment.Start, segment.End, mark)
+		p.circle(segment.Start, 3.5, style{fill: t.cool})
+		p.circle(segment.End, 3.5, style{fill: t.cool})
 	})
 }
 
 func coverRay(t theme) []*panel {
-	ray := geom.Ry(geom.Pt(16.0, 80.0), geom.Vec(1.0, -1.0))
+	ray := geom.Ry(geom.Pt(24.0, 120.0), geom.Vec(1.0, -1.0))
 
-	return covered(t, "g.CoverRay(r)", func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64]) {
-		inside, _ := ray.ClipBox(g.Bounds())
-
-		return g.CoverRay(ray), geom.Seg(ray.Origin, inside.End)
+	return covered(t, "g.CoverRay(r)", func(p *panel) []grid.Index {
+		return p.grid.CoverRay(ray)
+	}, func(p *panel) {
+		inside, _ := ray.ClipBox(p.grid.Bounds())
+		beyond := inside.End.Add(ray.Vector.Normalize().Multiply(28))
+		p.line(ray.Origin, inside.End, style{stroke: t.cool, width: 2})
+		p.arrow(inside.End, beyond, style{stroke: t.cool, width: 2, dashed: true})
+		p.circle(ray.Origin, 3.5, style{fill: t.cool})
 	})
 }
 
@@ -156,7 +178,7 @@ func movement(t theme) []*panel {
 	neighbors := make([]*panel, 0, len(movements))
 	distances := make([]*panel, 0, len(movements))
 	for _, m := range movements {
-		g := m.build(geom.Sz(7, 7), 20)
+		g := m.build(geom.Sz(7, 7), medium.square)
 
 		around := backdrop(t, g, "g.Neighbors(c)")
 		around.note = m.name
@@ -193,10 +215,10 @@ func ranges(t theme) []*panel {
 		build builder
 		width float64
 	}{
-		{"cardinal", cardinal, 20},
-		{"diagonal", diagonal, 20},
-		{"flat-top", hexFlatTop, 24},
-		{"pointy-top", hexPointyTop, 22},
+		{"cardinal", cardinal, medium.square},
+		{"diagonal", diagonal, medium.square},
+		{"flat-top", hexFlatTop, medium.flat},
+		{"pointy-top", hexPointyTop, medium.pointy},
 	}
 
 	panels := make([]*panel, 0, len(kinds))
@@ -215,7 +237,7 @@ func ranges(t theme) []*panel {
 
 func traversal(t theme) []*panel {
 	center := geom.Pt(3, 3)
-	g := diagonal(geom.Sz(7, 7), 22)
+	g := diagonal(geom.Sz(7, 7), medium.square)
 
 	ring := backdrop(t, g, "g.Ring(c, 2)")
 	ring.cells(g.Ring(center, 2), t.accentSoft)
@@ -242,7 +264,7 @@ func traversal(t theme) []*panel {
 		{"diagonal", diagonal},
 		{"cardinal", cardinal},
 	} {
-		lined := k.build(geom.Sz(7, 7), 22)
+		lined := k.build(geom.Sz(7, 7), medium.square)
 		line := backdrop(t, lined, "g.Line(a, b)")
 		line.note = k.note
 		line.cells(lined.Line(from, to), t.accentSoft)
@@ -276,15 +298,16 @@ func sight(t theme) []*panel {
 	kinds := []struct {
 		note  string
 		build builder
+		width float64
 	}{
-		{"cardinal", cardinal},
-		{"diagonal", diagonal},
-		{"pointy-top", hexPointyTop},
+		{"cardinal", cardinal, small.square},
+		{"diagonal", diagonal, small.square},
+		{"pointy-top", hexPointyTop, small.pointy},
 	}
 
 	panels := make([]*panel, 0, len(kinds))
 	for _, k := range kinds {
-		g, m := paint(k.build, 15, rows...)
+		g, m := paint(k.build, k.width, rows...)
 		center := m.at('c')
 		visible := g.FieldOfView(center, 6, opaque)
 
@@ -322,7 +345,7 @@ func corners(t theme) []*panel {
 
 	panels := make([]*panel, 0, len(cases))
 	for _, c := range cases {
-		g, m := paint(cardinal, 26, c.rows...)
+		g, m := paint(cardinal, large.square, c.rows...)
 		a, b := m.at('a'), m.at('b')
 		seen := g.HasLineOfSight(a, b, opaque)
 
@@ -343,7 +366,7 @@ func corners(t theme) []*panel {
 }
 
 func paths(t theme) []*panel {
-	g, m := paint(cardinal, 14,
+	g, m := paint(cardinal, medium.square,
 		"...............",
 		"........~~~....",
 		"....#...~~~....",
@@ -379,7 +402,7 @@ func paths(t theme) []*panel {
 }
 
 func cheapSteps(t theme) []*panel {
-	g, m := paint(cardinal, 29,
+	g, m := paint(cardinal, medium.square,
 		"...............",
 		".,,,,,,,,,,,,,.",
 		".,...........,.",
@@ -412,7 +435,7 @@ func cheapSteps(t theme) []*panel {
 }
 
 func fields(t theme) []*panel {
-	g, m := paint(cardinal, 22,
+	g, m := paint(cardinal, medium.square,
 		"...........",
 		"...........",
 		"....##.....",
@@ -442,7 +465,7 @@ func fields(t theme) []*panel {
 	reachable.label(unit, "u", t.onAccent)
 	reachable.outline(picked, t.accent, 2)
 
-	h, n := paint(cardinal, 22,
+	h, n := paint(cardinal, medium.square,
 		"...........",
 		"..####.....",
 		".....#.....",
@@ -479,7 +502,7 @@ func regions(t theme) []*panel {
 		"............",
 		"............",
 	}
-	g, m := paint(cardinal, 17, rows...)
+	g, m := paint(cardinal, small.square, rows...)
 	region := m.region('o')
 
 	components := backdrop(t, g, "g.Components(r)")
@@ -505,11 +528,11 @@ func regions(t theme) []*panel {
 
 func drawOrder(t theme) []*panel {
 	panels := make([]*panel, 0, 4)
-	for _, l := range layouts(24, 44, 28, 26) {
-		g := l.build(geom.Sz(4, 4), l.width)
+	for _, l := range layouts() {
+		g := l.build(geom.Sz(4, 3), l.width)
 		p := backdrop(t, g, "g.DrawOrder(box)")
 		p.note = l.name
-		order := make([]grid.Index, 0, 16)
+		order := make([]grid.Index, 0, 12)
 		for cell := range g.DrawOrder(geom.Box[float64]{}) {
 			order = append(order, cell.Index())
 		}
@@ -535,16 +558,16 @@ func squareCoordinates(t theme) []*panel {
 	s, origin := grid.Sq(2, -1), grid.Sq(0, 0)
 	all := origin.Range(3, grid.MovementDiagonal)
 
-	coordinates := view(t, origin, 3, 30, "grid.Sq(x, y)")
+	coordinates := view(t, origin, 3, medium.square, "grid.Sq(x, y)")
 	coordinates.cell(s.Point(), t.accentSoft)
 	for _, index := range all {
-		coordinates.coordinate(index, 9)
+		coordinates.coordinate(index, 8)
 	}
 	coordinates.note = "x and y of every square"
 
 	panels := []*panel{coordinates}
 	for _, movement := range grid.Movements() {
-		p := view(t, origin, 3, 30, "s.Length(Movement"+movement.String()+")")
+		p := view(t, origin, 3, medium.square, "s.Length(Movement"+movement.String()+")")
 		p.cell(origin.Point(), t.coolSoft)
 		for _, index := range all {
 			p.label(index, strconv.Itoa(grid.Square(index).Length(movement)), t.ink)
@@ -561,7 +584,7 @@ func squareCoordinates(t theme) []*panel {
 func squareArithmetic(t theme) []*panel {
 	a, b, origin := grid.Sq(2, -1).Point(), geom.Pt(-1, 2), geom.Pt(0, 0)
 
-	add := view(t, grid.Sq(0, 0), 4, 18, "a.Point().Add(b.Vector())")
+	add := view(t, grid.Sq(0, 0), 4, medium.square, "a.Point().Add(b.Vector())")
 	sum := a.Add(b.Vector())
 	add.cell(origin, t.shade)
 	add.cell(a, t.accentSoft)
@@ -573,7 +596,7 @@ func squareArithmetic(t theme) []*panel {
 	add.label(b, "b", t.ink)
 	add.label(sum, "+", t.ink)
 
-	subtract := view(t, grid.Sq(0, 0), 4, 18, "a.Point().Subtract(b)")
+	subtract := view(t, grid.Sq(0, 0), 4, medium.square, "a.Point().Subtract(b)")
 	difference := origin.Add(a.Subtract(b))
 	subtract.cell(origin, t.shade)
 	subtract.cell(a, t.accentSoft)
@@ -585,7 +608,7 @@ func squareArithmetic(t theme) []*panel {
 	subtract.label(b, "b", t.ink)
 	subtract.label(difference, "−", t.ink)
 
-	multiply := view(t, grid.Sq(0, 0), 4, 18, "a.Point().Multiply(2)")
+	multiply := view(t, grid.Sq(0, 0), 4, medium.square, "a.Point().Multiply(2)")
 	multiply.cell(origin, t.shade)
 	for _, factor := range []int{2, -1} {
 		product := a.Multiply(float64(factor))
@@ -604,14 +627,14 @@ func squareDirections(t theme) []*panel {
 
 	panels := make([]*panel, 0, 2)
 	for _, movement := range grid.Movements() {
-		p := view(t, s, 1, 64, "Movement"+movement.String()+".Directions()")
+		p := view(t, s, 1, large.square, "Movement"+movement.String()+".Directions()")
 		p.cell(s.Point(), t.accent)
 		for i, direction := range movement.Directions() {
 			index := s.Neighbor(direction).Point()
 			degrees := int(math.Round(direction.Angle() * 180 / math.Pi))
 			p.cell(index, directionFill(t, direction))
-			p.text(index, -9, font{size: 10}, span{direction.String(), t.ink})
-			p.text(index, 9, font{size: 9}, span{strconv.Itoa(i) + " · " + strconv.Itoa(degrees) + "°", t.muted})
+			p.text(index, -7, font{size: 8}, span{direction.String(), t.ink})
+			p.text(index, 7, font{size: 7.5}, span{strconv.Itoa(i) + " · " + strconv.Itoa(degrees) + "°", t.muted})
 		}
 		panels = append(panels, p)
 	}
@@ -624,7 +647,7 @@ func squareNeighbors(t theme) []*panel {
 
 	panels := make([]*panel, 0, 3)
 	for _, movement := range grid.Movements() {
-		p := view(t, s, 3, 26, "s.Neighbors(Movement"+movement.String()+")")
+		p := view(t, s, 3, medium.square, "s.Neighbors(Movement"+movement.String()+")")
 		for i, direction := range movement.Directions() {
 			index := s.Neighbor(direction).Point()
 			p.cell(index, directionFill(t, direction))
@@ -635,7 +658,7 @@ func squareNeighbors(t theme) []*panel {
 		panels = append(panels, p)
 	}
 
-	toward := view(t, s, 3, 26, "s.DirectionTo(a, MovementCardinal)")
+	toward := view(t, s, 3, medium.square, "s.DirectionTo(a, MovementCardinal)")
 	for _, index := range s.Range(3, grid.MovementDiagonal) {
 		if direction := s.DirectionTo(index, grid.MovementCardinal); !direction.IsNone() {
 			toward.cell(index, directionFill(t, direction))
@@ -653,12 +676,12 @@ func squareNeighbors(t theme) []*panel {
 func squareTraversal(t theme) []*panel {
 	s := grid.Sq(0, 0)
 
-	area := view(t, s, 3, 22, "s.Range(2, MovementCardinal)")
+	area := view(t, s, 3, medium.square, "s.Range(2, MovementCardinal)")
 	area.cells(s.Range(2, grid.MovementCardinal), t.accentSoft)
 	area.cell(s.Point(), t.accent)
 	area.label(s.Point(), "s", t.onAccent)
 
-	ring := view(t, s, 3, 22, "s.Ring(2, MovementDiagonal)")
+	ring := view(t, s, 3, medium.square, "s.Ring(2, MovementDiagonal)")
 	around := s.Ring(2, grid.MovementDiagonal)
 	ring.cells(around, t.accentSoft)
 	ring.path(append(around, around[0]), t.accent)
@@ -668,7 +691,7 @@ func squareTraversal(t theme) []*panel {
 	ring.cell(s.Point(), t.accent)
 	ring.label(s.Point(), "s", t.onAccent)
 
-	spiral := view(t, s, 3, 22, "s.Spiral(2, MovementCardinal)")
+	spiral := view(t, s, 3, medium.square, "s.Spiral(2, MovementCardinal)")
 	outward := s.Spiral(2, grid.MovementCardinal)
 	spiral.cells(outward, t.accentSoft)
 	spiral.path(outward, t.accent)
@@ -677,7 +700,7 @@ func squareTraversal(t theme) []*panel {
 	}
 
 	a, b := grid.Sq(-3, 2), geom.Pt(3, -1)
-	line := view(t, s, 3, 22, "a.LineTo(b, MovementCardinal)")
+	line := view(t, s, 3, medium.square, "a.LineTo(b, MovementCardinal)")
 	line.cells(a.LineTo(b, grid.MovementCardinal), t.accentSoft)
 	line.segment(a.Point(), b, t.ink, false)
 	line.cell(a.Point(), t.accent)
@@ -703,7 +726,7 @@ func squareCircles(t theme) []*panel {
 
 func disc(t theme, radius float64, caption string) *panel {
 	s := grid.Sq(0, 0)
-	p := view(t, s, 4, 20, caption)
+	p := view(t, s, 4, medium.square, caption)
 	p.cells(s.Circle(radius), t.accentSoft)
 	p.cell(s.Point(), t.accent)
 	p.label(s.Point(), "s", t.onAccent)
@@ -733,7 +756,7 @@ func squareSectors(t theme) []*panel {
 
 	panels := make([]*panel, 0, len(cones))
 	for _, cone := range cones {
-		p := view(t, s, 3, 26, "s.Sector(3, Up, "+strconv.Itoa(cone.turns)+", Movement"+cone.movement.String()+")")
+		p := view(t, s, 3, medium.square, "s.Sector(3, Up, "+strconv.Itoa(cone.turns)+", Movement"+cone.movement.String()+")")
 		for i, index := range s.Sector(3, geom.DirectionUp, cone.turns, cone.movement) {
 			p.cell(index, t.accentSoft)
 			p.label(index, strconv.Itoa(i), t.ink)
@@ -764,7 +787,7 @@ func squareSight(t theme) []*panel {
 	for _, c := range cases {
 		seen := a.HasLineOfSight(b, among(c.walls))
 
-		p := view(t, grid.Sq(2, 2), 2, 26, c.name+": "+verdict(seen))
+		p := view(t, grid.Sq(2, 2), 2, large.square, c.name+": "+verdict(seen))
 		p.cells(c.walls, t.wall)
 		if seen {
 			p.segment(a.Point(), b, t.accent, false)
@@ -800,7 +823,7 @@ func squareWalk(t theme) []*panel {
 		walked := !slices.ContainsFunc(line[1:len(line)-1], blocked)
 		seen := a.HasLineOfSight(c.target, blocked)
 
-		p := view(t, grid.Sq(1, 1), 2, 26, "walking LineTo: "+verdict(walked))
+		p := view(t, grid.Sq(1, 1), 2, large.square, "walking LineTo: "+verdict(walked))
 		p.note = "Movement" + c.movement.String() + ", HasLineOfSight: " + verdict(seen)
 		p.cells(c.walls, t.wall)
 		for _, index := range line {
@@ -833,7 +856,7 @@ func squareField(t theme) []*panel {
 }
 
 func sightOf(t theme, s grid.Square, caption, movement string, reach, seen []grid.Index) *panel {
-	p := view(t, s, 5, 16, caption)
+	p := view(t, s, 5, small.square, caption)
 	p.cells(reach, t.shade)
 	p.cells(seen, t.accentSoft)
 	p.cells(squareWalls, t.wall)
@@ -846,7 +869,7 @@ func sightOf(t theme, s grid.Square, caption, movement string, reach, seen []gri
 func squareTransform(t theme) []*panel {
 	a, b, origin := grid.Sq(3, -1), geom.Pt(1, 0), geom.Pt(0, 0)
 
-	turn := view(t, grid.Sq(0, 0), 3, 26, "a.Turn(steps)")
+	turn := view(t, grid.Sq(0, 0), 3, medium.square, "a.Turn(steps)")
 	turn.cell(origin, t.cool)
 	turn.label(origin, "o", t.onAccent)
 	for steps := range 4 {
@@ -855,7 +878,7 @@ func squareTransform(t theme) []*panel {
 		turn.label(turned, strconv.Itoa(steps), t.ink)
 	}
 
-	around := view(t, grid.Sq(0, 0), 3, 26, "a.TurnAround(b, steps)")
+	around := view(t, grid.Sq(0, 0), 3, medium.square, "a.TurnAround(b, steps)")
 	around.cell(b, t.cool)
 	around.label(b, "b", t.onAccent)
 	for steps := range 4 {
@@ -864,7 +887,7 @@ func squareTransform(t theme) []*panel {
 		around.label(turned, strconv.Itoa(steps), t.ink)
 	}
 
-	reflect := view(t, grid.Sq(0, 0), 3, 26, "a.ReflectX(), a.ReflectY()")
+	reflect := view(t, grid.Sq(0, 0), 3, medium.square, "a.ReflectX(), a.ReflectY()")
 	reflect.cell(origin, t.cool)
 	reflect.label(origin, "o", t.onAccent)
 	reflect.cell(a.Point(), t.accent)
@@ -884,9 +907,9 @@ func hexLayout(t theme) []*panel {
 		system hex.CoordinateSystem
 		name   string
 	}{
-		{grid.NewHexPointyTopLayout, grid.HexPointyTopCellScale(34), hex.Axial, "NewHexPointyTopLayout"},
-		{grid.NewHexFlatTopLayout, grid.HexFlatTopCellScale(38), hex.Axial, "NewHexFlatTopLayout"},
-		{grid.NewHexPointyTopLayout, grid.HexPointyTopCellScale(34), hex.OffsetOddR, "NewHexPointyTopLayout"},
+		{grid.NewHexPointyTopLayout, grid.HexPointyTopCellScale(large.pointy), hex.Axial, "NewHexPointyTopLayout"},
+		{grid.NewHexFlatTopLayout, grid.HexFlatTopCellScale(large.flat), hex.Axial, "NewHexFlatTopLayout"},
+		{grid.NewHexPointyTopLayout, grid.HexPointyTopCellScale(large.pointy), hex.OffsetOddR, "NewHexPointyTopLayout"},
 	}
 
 	panels := make([]*panel, 0, len(views))
@@ -906,7 +929,7 @@ func hexLayout(t theme) []*panel {
 		panels = append(panels, p)
 	}
 
-	cursor := geom.Pt(60.0, -40.0)
+	cursor := geom.Pt(80.0, -50.0)
 	first := panels[0]
 	first.outline(first.place.(*grid.HexLayout).IndexAt(cursor), t.accent, 2)
 	first.circle(cursor, 3.5, style{fill: t.accent})
@@ -960,7 +983,7 @@ func chunks(t theme, movement grid.Movement) []*panel {
 }
 
 func tiling(t theme, caption string, movement grid.Movement) *panel {
-	p := newPanel(t, cardinal(geom.Sz(11, 11), 24), caption)
+	p := newPanel(t, cardinal(geom.Sz(11, 11), small.square), caption)
 	fills := [4]string{t.accentSoft, t.coolSoft, t.leafSoft, t.sectors[5]}
 	for cell := range p.grid.All() {
 		chunk := grid.Square(cell.Index()).Chunk(2, movement)
@@ -970,18 +993,16 @@ func tiling(t theme, caption string, movement grid.Movement) *panel {
 	return p
 }
 
-func covered(t theme, caption string, cover func(g *grid.Grid[Tile]) ([]grid.Index, geom.Segment[float64])) []*panel {
+func covered(t theme, caption string, cover func(p *panel) []grid.Index, mark func(p *panel)) []*panel {
 	panels := make([]*panel, 0, 4)
-	for _, l := range layouts(32, 52, 36, 34) {
-		g := l.build(geom.Sz(4, 3), l.width)
-		p := backdrop(t, g, caption)
+	for _, l := range layouts() {
+		p := backdrop(t, l.build(geom.Sz(4, 3), l.width), caption)
 		p.note = l.name
-		indices, along := cover(g)
-		for i, index := range indices {
+		for i, index := range cover(p) {
 			p.cell(index, t.accentSoft)
 			p.label(index, strconv.Itoa(i), t.ink)
 		}
-		p.arrow(along.Start, along.End, style{stroke: t.cool, width: 2})
+		mark(p)
 		panels = append(panels, p)
 	}
 

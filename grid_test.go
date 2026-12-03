@@ -3456,20 +3456,20 @@ func ExampleGrid_DrawOrder() {
 }
 
 func ExampleGrid_CoverBox() {
-	g := NewRect[bool](geom.Sz(4, 3), RectCellScale(32))
+	g := NewRect[bool](geom.Sz(4, 3), RectCellScale(48))
 
-	fmt.Println(g.CoverBox(geom.BoxFromMin(geom.Pt(40.0, 20.0), geom.Sz(36.0, 28.0))).Elements())
-	fmt.Println(g.CoverBox(geom.Bx(geom.Pt(30.0, 10.0), geom.Pt(64.0, 20.0))).Elements())
+	fmt.Println(g.CoverBox(geom.BoxFromMin(geom.Pt(60.0, 30.0), geom.Sz(54.0, 42.0))).Elements())
+	fmt.Println(g.CoverBox(geom.Bx(geom.Pt(45.0, 15.0), geom.Pt(96.0, 30.0))).Elements())
 	// Output:
 	// [(1,0) (1,1) (2,0) (2,1)]
 	// [(0,0) (1,0) (2,0)]
 }
 
 func ExampleGrid_CoverSegment() {
-	g := NewRect[bool](geom.Sz(4, 3), RectCellScale(32))
+	g := NewRect[bool](geom.Sz(4, 3), RectCellScale(48))
 
-	fmt.Println(g.CoverSegment(geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))))
-	fmt.Println(g.CoverRay(geom.Ry(geom.Pt(16.0, 80.0), geom.Vec(1.0, -1.0))))
+	fmt.Println(g.CoverSegment(geom.Seg(geom.Pt(15.0, 15.0), geom.Pt(180.0, 75.0))))
+	fmt.Println(g.CoverRay(geom.Ry(geom.Pt(24.0, 120.0), geom.Vec(1.0, -1.0))))
 	// Output:
 	// [(0,0) (1,0) (2,0) (2,1) (3,1)]
 	// [(0,2) (1,1) (2,0)]

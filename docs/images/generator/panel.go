@@ -129,7 +129,7 @@ func (p *panel) text(index grid.Index, dy float64, f font, spans ...span) {
 }
 
 func (p *panel) label(index grid.Index, text, color string) {
-	p.text(index, 0, font{size: math.Round(p.size() * 0.9)}, span{text, color})
+	p.text(index, 0, font{size: min(math.Round(p.size()*0.9), 15)}, span{text, color})
 }
 
 func (p *panel) coordinate(index grid.Index, size float64) {

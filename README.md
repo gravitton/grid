@@ -121,29 +121,29 @@ layout. The origin, the dot, is the top-left corner of the bounds, the dashed bo
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/grids-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/grids-light.svg">
-  <img alt="A grid of five columns and four rows in each layout, rectangular, isometric, flat-top and pointy-top, each cell labelled with its column and row, with the bounds of each grid dashed and its origin at the top-left corner" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/grids-light.svg">
+  <img alt="A grid of four columns and three rows in each layout, rectangular, isometric, flat-top and pointy-top, each cell labelled with its column and row, with the bounds of each grid dashed and its origin at the top-left corner" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/grids-light.svg">
 </picture>
 </p>
 
 ```go
-size := geom.Sz(5, 4)
+size := geom.Sz(4, 3)
 
-grid.NewRect[Tile](size, grid.RectCellScale(28))                 // squares
-grid.NewIsometric[Tile](size, grid.IsometricPixelCellScale(48))  // 2:1 diamonds, (0,0) at the top
-grid.NewHexFlatTop[Tile](size, grid.HexFlatTopCellScale(32))     // odd columns shifted down
-grid.NewHexPointyTop[Tile](size, grid.HexPointyTopCellScale(30)) // odd rows shifted right
+grid.NewRect[Tile](size, grid.RectCellScale(48))                 // squares
+grid.NewIsometric[Tile](size, grid.IsometricPixelCellScale(68))  // 2:1 diamonds, (0,0) at the top
+grid.NewHexFlatTop[Tile](size, grid.HexFlatTopCellScale(54))     // odd columns shifted down
+grid.NewHexPointyTop[Tile](size, grid.HexPointyTopCellScale(48)) // odd rows shifted right
 ```
 
 Options are set in a callback, on [`SquareOptions`][link-go-dev-reference] for the square grids and
 `HexOptions` for the hexagonal ones:
 
 ```go
-grid.NewRect[Tile](size, grid.RectCellScale(28), func(options *grid.SquareOptions) {
+grid.NewRect[Tile](size, grid.RectCellScale(48), func(options *grid.SquareOptions) {
 	options.Movement = grid.MovementDiagonal // 8 neighbors
 	options.Origin = geom.Pt(100.0, 50.0)    // the top-left corner of the grid in the world
 })
 
-grid.NewHexFlatTop[Tile](size, grid.HexFlatTopCellScale(32), func(options *grid.HexOptions) {
+grid.NewHexFlatTop[Tile](size, grid.HexFlatTopCellScale(54), func(options *grid.HexOptions) {
 	options.EvenOffset = true // even columns shifted instead
 })
 ```
@@ -203,23 +203,23 @@ cells tile the bounds with no gap and no overlap.
 </p>
 
 ```go
-g := grid.NewRect[Tile](geom.Sz(4, 3), grid.RectCellScale(32))
+g := grid.NewRect[Tile](geom.Sz(4, 3), grid.RectCellScale(48))
 
-g.IndexAt(geom.Pt(50.0, 40.0)) // (1,1), the cell under a point; CellAt gives it as a cell
+g.IndexAt(geom.Pt(75.0, 60.0)) // (1,1), the cell under a point; CellAt gives it as a cell
 
 cell := g.Cell(geom.Pt(1, 1))
-cell.Center()  // (48,48)
-cell.Bounds()  // (32,32)-(64,64), the geom.Box around the tile
+cell.Center()  // (72,72)
+cell.Bounds()  // (48,48)-(96,96), the geom.Box around the tile
 cell.Polygon() // the square, diamond or hexagon to draw or hit-test
 cell.Matrix()  // the geom.Matrix that lays a sprite of the unit square onto the tile's box
 
-g.Bounds()      // (0,0)-(128,96)
-g.CellSize()    // 32x32, one tile as drawn
+g.Bounds()      // (0,0)-(192,144)
+g.CellSize()    // 48x48, one tile as drawn
 g.CellSpacing() // the step between two tiles, smaller than the tile where they interlock
 g.CellScale()   // what the constructor took; also Origin
 
 g.MoveTo(geom.Pt(100.0, 50.0))    // the top-left corner of the bounds, to scroll the grid
-g.Rescale(grid.RectCellScale(48)) // the scale of a tile, to zoom it
+g.Rescale(grid.RectCellScale(64)) // the scale of a tile, to zoom it
 ```
 
 `CoverBox` gives the cells under a box, for a sprite or a collider: those whose square, diamond or
@@ -234,7 +234,7 @@ hexagon shares a point with it, a cell it only touches included.
 </p>
 
 ```go
-g.CoverBox(geom.BoxFromMin(geom.Pt(40.0, 20.0), geom.Sz(36.0, 28.0))) // (1,0) (1,1) (2,0) (2,1)
+g.CoverBox(geom.BoxFromMin(geom.Pt(60.0, 30.0), geom.Sz(54.0, 42.0))) // (1,0) (1,1) (2,0) (2,1)
 ```
 
 `CoverSegment` gives the cells a segment crosses, in order along it, for a shot that stops at the
@@ -244,12 +244,12 @@ first cell that blocks it.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-light.svg">
-  <img alt="One segment over a grid in each of the four layouts, rectangular, isometric, flat-top and pointy-top, with the cells CoverSegment gives for it filled and numbered in the order it crosses them" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-light.svg">
+  <img alt="One segment, a dot at each end, over a grid in each of the four layouts, rectangular, isometric, flat-top and pointy-top, with the cells CoverSegment gives for it filled and numbered in the order it crosses them" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-segment-light.svg">
 </picture>
 </p>
 
 ```go
-g.CoverSegment(geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))) // (0,0) (1,0) (2,0) (2,1) (3,1)
+g.CoverSegment(geom.Seg(geom.Pt(15.0, 15.0), geom.Pt(180.0, 75.0))) // (0,0) (1,0) (2,0) (2,1) (3,1)
 ```
 
 `CoverRay` gives those a ray crosses, until it leaves the grid.
@@ -258,12 +258,12 @@ g.CoverSegment(geom.Seg(geom.Pt(10.0, 10.0), geom.Pt(120.0, 50.0))) // (0,0) (1,
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-light.svg">
-  <img alt="One ray over a grid in each of the four layouts, with the cells CoverRay gives for it filled and numbered in the order it crosses them, up to where it leaves the grid" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-light.svg">
+  <img alt="One ray from a dotted origin over a grid in each of the four layouts, with the cells CoverRay gives for it filled and numbered in the order it crosses them, up to where it leaves the grid and goes on dashed" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/cover-ray-light.svg">
 </picture>
 </p>
 
 ```go
-g.CoverRay(geom.Ry(geom.Pt(16.0, 80.0), geom.Vec(1.0, -1.0))) // (0,2) (1,1) (2,0)
+g.CoverRay(geom.Ry(geom.Pt(24.0, 120.0), geom.Vec(1.0, -1.0))) // (0,2) (1,1) (2,0)
 ```
 
 ### Drawing
@@ -275,7 +275,7 @@ never drawn over one in front of it.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/draw-order-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/draw-order-light.svg">
-  <img alt="A grid of four by four cells in each layout, numbered in the order DrawOrder yields them: row by row on a rectangular and a pointy-top grid, by the sum of column and row on an isometric one, and row by row with the higher columns first on a flat-top one" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/draw-order-light.svg">
+  <img alt="A grid of four by three cells in each layout, numbered in the order DrawOrder yields them: row by row on a rectangular and a pointy-top grid, by the sum of column and row on an isometric one, and row by row with the higher columns first on a flat-top one" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/draw-order-light.svg">
 </picture>
 </p>
 
@@ -634,18 +634,18 @@ is built with, and the center of index zero is its origin.
 </p>
 
 ```go
-layout := grid.NewHexPointyTopLayout(grid.HexPointyTopCellScale(34), hex.Axial)
+layout := grid.NewHexPointyTopLayout(grid.HexPointyTopCellScale(48), hex.Axial)
 
 h := hex.Pt(2, -1)
-layout.Center(h.Point())  // (51,-29.44), from the center of index zero at the origin
+layout.Center(h.Point())  // (72,-41.57), from the center of index zero at the origin
 layout.Polygon(h.Point()) // the hexagon to draw or hit-test
 layout.Bounds(h.Point())  // the geom.Box around it
 
-hex.Axial.From(layout.IndexAt(geom.Pt(60.0, -40.0))) // Hex{2, -1}, the hex under a point
+hex.Axial.From(layout.IndexAt(geom.Pt(80.0, -50.0))) // Hex{2, -1}, the hex under a point
 
-layout.CellSize()                              // 34x39.26, one hex as drawn; also CellSpacing and CellScale
+layout.CellSize()                              // 48x55.43, one hex as drawn; also CellSpacing and CellScale
 layout.MoveTo(geom.Pt(400.0, 300.0))           // the center of index zero, to scroll the map
-layout.Rescale(grid.HexPointyTopCellScale(48)) // the scale of a hex, to zoom it
+layout.Rescale(grid.HexPointyTopCellScale(64)) // the scale of a hex, to zoom it
 ```
 
 Built with another system, the same hexes keep their places and take its indices: `hex.OffsetOddR`
