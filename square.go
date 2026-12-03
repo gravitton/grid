@@ -672,27 +672,55 @@ func (s Square) FieldOfViewSectorSeq(radius int, direction geom.Direction, turns
 }
 
 // fieldOfView yields the indices of Spiral s sees as it walks them, asking about an index the
-// first time a line passes it, and reports whether it yielded them all.
+// first time a line passes it, and reports whether it yielded them all. Until a ring holds a
+// refusal it asks about the ring whole and traces no line to it, since a line asks about no square
+// beyond the ring of its end.
 func (s Square) fieldOfView(radius int, movement Movement, blocked func(Index) bool, yield func(Index) bool) bool {
 	if blocked == nil {
 		return s.spiral(radius, movement, yield)
 	}
+	if radius < 0 || !yield(s.Point()) {
+		return radius < 0
+	}
 
 	memo := newSightMemo(s.Point(), radius, blocked)
+	refused := false
 
-	return s.spiral(radius, movement, func(index Index) bool {
-		return !s.hasLineOfSight(index, memo.has) || yield(index)
-	})
+	for distance := 1; distance <= radius; distance++ {
+		if !refused {
+			s.ring(distance, movement, func(index Index) bool {
+				refused = memo.has(index) || refused
+				return true
+			})
+		}
+
+		seen := s.ring(distance, movement, func(index Index) bool {
+			return refused && !s.hasLineOfSight(index, memo.has) || yield(index)
+		})
+		if !seen {
+			return false
+		}
+	}
+
+	return true
 }
 
 // fieldOfViewSector yields the indices of Sector s sees as it walks them, asking about an index
-// the first time a line passes it, and reports whether it yielded them all.
+// the first time a line passes it, and reports whether it yielded them all. Its memo covers the
+// box of the sector alone, walked first.
 func (s Square) fieldOfViewSector(radius int, direction geom.Direction, turns int, movement Movement, blocked func(Index) bool, yield func(Index) bool) bool {
 	if blocked == nil || radius < 1 || turns < 0 || !movement.Contains(direction) {
 		return s.sector(radius, direction, turns, movement, yield)
 	}
 
-	memo := newSightMemo(s.Point(), radius, blocked)
+	low, high := s.Point(), s.Point()
+	s.sector(radius, direction, turns, movement, func(index Index) bool {
+		low, high = geom.Pt(min(low.X, index.X), min(low.Y, index.Y)), geom.Pt(max(high.X, index.X), max(high.Y, index.Y))
+		return true
+	})
+
+	// A line asks about no square outside the box of its ends.
+	memo := newSightMemoOver(low, high, blocked)
 
 	return s.sector(radius, direction, turns, movement, func(index Index) bool {
 		return !s.hasLineOfSight(index, memo.has) || yield(index)

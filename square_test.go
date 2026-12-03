@@ -1324,6 +1324,17 @@ func TestSquare_FieldOfViewSeq(t *testing.T) {
 
 				assert.Equal(t, asked, 0)
 			})
+			t.Run("yields no more than where it is stopped within a ring", func(t *testing.T) {
+				var yielded []Index
+				for index := range Sq(5, 5).FieldOfViewSeq(4, movement, blocked) {
+					yielded = append(yielded, index)
+					if len(yielded) == 3 {
+						break
+					}
+				}
+
+				assert.Equal(t, yielded, Sq(5, 5).FieldOfView(4, movement, blocked)[:3])
+			})
 		})
 	}
 }
@@ -1384,7 +1395,7 @@ func TestSquare_FieldOfViewSector(t *testing.T) {
 			})
 			t.Run("allocates once more for what it asked where something can block", func(t *testing.T) {
 				assert.Allocates(t, func() {
-					sinkPoints = center.FieldOfViewSector(3, geom.DirectionUp, 2, movement, every)
+					sinkPoints = center.FieldOfViewSector(8, geom.DirectionUp, 2, movement, every)
 				}, 2)
 			})
 			t.Run("allocates once, at its length, where nothing blocks", func(t *testing.T) {
@@ -1402,9 +1413,16 @@ func BenchmarkSquare_FieldOfViewSector(b *testing.B) {
 		return (index.X*7+index.Y*13)%5 == 2
 	}
 
-	for b.Loop() {
-		sinkPoints = Sq(0, 0).FieldOfViewSector(20, geom.DirectionUp, 2, MovementDiagonal, blocked)
-	}
+	b.Run("quarter", func(b *testing.B) {
+		for b.Loop() {
+			sinkPoints = Sq(0, 0).FieldOfViewSector(20, geom.DirectionUp, 2, MovementDiagonal, blocked)
+		}
+	})
+	b.Run("long ray", func(b *testing.B) {
+		for b.Loop() {
+			sinkPoints = Sq(0, 0).FieldOfViewSector(2000, geom.DirectionUp, 0, MovementDiagonal, blocked)
+		}
+	})
 }
 
 func TestSquare_FieldOfViewSectorSeq(t *testing.T) {

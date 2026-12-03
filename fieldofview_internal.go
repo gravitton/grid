@@ -79,12 +79,12 @@ func (m *sightMarks) slot(index Index) int {
 	return index.X - m.corner.X + (index.Y-m.corner.Y)*m.side
 }
 
-// sightMemo remembers what blocked said of the square of indices around a center, so a walk that
-// cannot ask about every index first asks about each once, as the lines reach it.
+// sightMemo remembers what blocked said of a box of indices, so a walk that cannot ask about
+// every index first asks about each once, as the lines reach it.
 type sightMemo struct {
 	blocked func(Index) bool
 	corner  Index
-	side    int
+	width   int
 	marks   []uint8
 }
 
@@ -95,14 +95,19 @@ const (
 
 // newSightMemo returns the memo of a range around center.
 func newSightMemo(center Index, radius int, blocked func(Index) bool) *sightMemo {
-	side := 2*radius + 3
+	return newSightMemoOver(geom.Pt(center.X-radius-1, center.Y-radius-1), geom.Pt(center.X+radius+1, center.Y+radius+1), blocked)
+}
 
-	return &sightMemo{blocked, geom.Pt(center.X-radius-1, center.Y-radius-1), side, make([]uint8, side*side)}
+// newSightMemoOver returns the memo of the box from low to high, both included.
+func newSightMemoOver(low, high Index, blocked func(Index) bool) *sightMemo {
+	width := high.X - low.X + 1
+
+	return &sightMemo{blocked, low, width, make([]uint8, width*(high.Y-low.Y+1))}
 }
 
 // has reports whether blocked said the index blocks, asking it the first time.
 func (m *sightMemo) has(index Index) bool {
-	mark := &m.marks[index.X-m.corner.X+(index.Y-m.corner.Y)*m.side]
+	mark := &m.marks[index.X-m.corner.X+(index.Y-m.corner.Y)*m.width]
 	if *mark&memoAsked == 0 {
 		*mark = memoAsked
 		if m.blocked(index) {

@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - Searches counting steps, those with a nil `cost`, keep their frontier in levels of whole priorities rather than a binary heap, and every search makes room at first for a band along the way to its goal rather than for every cell within its distance: a path takes from a third to nine tenths less time, and 96 KiB rather than 145 MiB across an open grid of 3072 a side
 - `Path` and the searches returning a path keep the room of their field for the next one, so a path allocates itself alone once a search as large has run
 - A field keeps 4 bytes a cell where a breadth-first search returns it, rather than 8, and 12 rather than 16 where its search weighs its steps; it reads its paths back by the neighbors one step nearer, and where two are as near, `Next`, `PathTo` and `StepsTo` take the first in the order of the directions
+- `FieldOfViewSeq` on a square grid traces no line until a ring holds a refusal, a fifth of the time on an open map, and `Square.FieldOfViewSector` remembers what `blocked` said over the box of the sector alone, so a ray of radius 2000 takes 34 KiB rather than 16 MiB
 
 ## [v1.6.1](https://github.com/gravitton/grid/compare/v1.6.0...v1.6.1) (2026-11-22)
 
