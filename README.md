@@ -656,6 +656,138 @@ on the same side.
 
 Full reference: [pkg.go.dev][link-go-dev-reference].
 
+## Benchmarks
+
+grid against [anaseto/gruid](https://codeberg.org/anaseto/gruid),
+[kelindar/tile](https://github.com/kelindar/tile),
+[quasilyte/pathing](https://github.com/quasilyte/pathing) and
+[s0rg/grid](https://github.com/s0rg/grid): medians of time, memory and
+allocations a call, the best of each column in bold. The other benchmarks, the libraries left out
+and how to read the numbers are in [docs/benchmarks](docs/benchmarks).
+
+<!-- benchmarks -->
+
+### Paths
+
+A* from corner to corner, every step costing one: gravitton/grid's `PathAStar`, anaseto/gruid's
+`AstarPath`, kelindar/tile's `Path`, and s0rg/grid's `Path` given a step cost of one. Every library
+finds a path of the same length, checked step by step. The benchmark and the test that the libraries
+agree are in [path_test.go](docs/benchmarks/path_test.go).
+
+#### Open, 300 × 300
+
+No walls; from the top-left corner to the cell diagonal to the bottom-right one.
+
+| Library        |      Time | vs fastest |      Memory | Allocations |
+|----------------|----------:|-----------:|------------:|------------:|
+| gravitton/grid | **19 µs** |          – | **9.5 KiB** |       **1** |
+| anaseto/gruid  |     48 µs |       2.5× |      29 KiB |          12 |
+| kelindar/tile  |    196 µs |        10× |     9.6 KiB |           5 |
+| s0rg/grid      |     31 ms |      1.6k× |      23 MiB |        359k |
+
+#### Maze, 300 × 300
+
+A depth-first maze, its passages on the even indices; from corner to corner.
+
+| Library        |       Time | vs fastest |      Memory | Allocations |
+|----------------|-----------:|-----------:|------------:|------------:|
+| gravitton/grid | **747 µs** |          – | **169 KiB** |       **1** |
+| anaseto/gruid  |     896 µs |       +20% |     669 KiB |          20 |
+| kelindar/tile  |     811 µs |        +9% |     205 KiB |          13 |
+| s0rg/grid      |     2.9 ms |       3.9× |     4.0 MiB |         47k |
+
+#### Open, 3072 × 3072
+
+No walls; from corner to corner.
+
+| Library        |       Time | vs fastest |     Memory | Allocations |
+|----------------|-----------:|-----------:|-----------:|------------:|
+| gravitton/grid | **204 µs** |          – | **96 KiB** |       **1** |
+| anaseto/gruid  |     802 µs |       3.9× |    357 KiB |          18 |
+| kelindar/tile  |      11 ms |        55× |    9.8 MiB |          11 |
+| s0rg/grid      |      5.6 s |       27k× |    2.5 GiB |         38M |
+
+#### Maze, 3072 × 3072
+
+A depth-first maze; from corner to corner, along a path of millions of cells.
+
+| Library        |      Time | vs fastest |     Memory | Allocations |
+|----------------|----------:|-----------:|-----------:|------------:|
+| gravitton/grid | **85 ms** |          – | **15 MiB** |       **4** |
+| anaseto/gruid  |    157 ms |       +85% |     43 MiB |          37 |
+| kelindar/tile  |    152 ms |       +79% |    156 MiB |          39 |
+| s0rg/grid      |    540 ms |       6.4× |    435 MiB |        4.7M |
+
+### Short paths
+
+A* on the five maps of [quasilyte/pathing's own
+benchmarks](https://github.com/quasilyte/pathing/tree/master/_bench), from their start to their
+finish, so its table and these read together. quasilyte/pathing joins here with `AStar.BuildPath`,
+since it builds paths of at most 56 steps. The benchmark and the test that the libraries agree are
+in [path_test.go](docs/benchmarks/path_test.go).
+
+#### No walls
+
+Nothing in the way, 50 × 50.
+
+| Library           |       Time | vs fastest |  Memory | Allocations |
+|-------------------|-----------:|-----------:|--------:|------------:|
+| gravitton/grid    | **1.5 µs** |          – |   640 B |           1 |
+| anaseto/gruid     |     2.7 µs |       +81% | 2.1 KiB |           8 |
+| kelindar/tile     |     6.7 µs |       4.5× |   256 B |           1 |
+| quasilyte/pathing |     3.2 µs |       2.2× |   **0** |       **0** |
+| s0rg/grid         |     320 µs |       216× | 353 KiB |        5.2k |
+
+#### Simple wall
+
+One wall down the whole map between the start and the finish, 50 × 50.
+
+| Library           |       Time | vs fastest |  Memory | Allocations |
+|-------------------|-----------:|-----------:|--------:|------------:|
+| gravitton/grid    |     8.5 µs |       +38% |   576 B |           1 |
+| anaseto/gruid     |      12 µs |       2.0× | 2.1 KiB |           8 |
+| kelindar/tile     |      18 µs |       2.9× |   256 B |           1 |
+| quasilyte/pathing | **6.1 µs** |          – |   **0** |       **0** |
+| s0rg/grid         |     192 µs |        31× | 217 KiB |        3.4k |
+
+#### Pocket wall
+
+The start in a pocket that opens away from the finish, 50 × 50.
+
+| Library           |       Time | vs fastest |  Memory | Allocations |
+|-------------------|-----------:|-----------:|--------:|------------:|
+| gravitton/grid    |      16 µs |       +65% |   896 B |           1 |
+| anaseto/gruid     |      22 µs |       2.4× | 2.1 KiB |           8 |
+| kelindar/tile     |      55 µs |       5.8× |   258 B |           1 |
+| quasilyte/pathing | **9.4 µs** |          – |   **0** |       **0** |
+| s0rg/grid         |     360 µs |        38× | 387 KiB |        5.9k |
+
+#### Several walls
+
+Walls in several directions around the start, 50 × 50.
+
+| Library           |       Time | vs fastest |  Memory | Allocations |
+|-------------------|-----------:|-----------:|--------:|------------:|
+| gravitton/grid    |      12 µs |       +65% |   768 B |           1 |
+| anaseto/gruid     |      16 µs |       2.2× | 2.1 KiB |           8 |
+| kelindar/tile     |      33 µs |       4.5× |   257 B |           1 |
+| quasilyte/pathing | **7.3 µs** |          – |   **0** |       **0** |
+| s0rg/grid         |     131 µs |        18× | 168 KiB |        2.4k |
+
+#### Large map
+
+Tighter walls around the start, in the corner of a map 2050 cells wide and 50 high.
+
+| Library           |       Time | vs fastest |  Memory | Allocations |
+|-------------------|-----------:|-----------:|--------:|------------:|
+| gravitton/grid    |     9.7 µs |       +45% |   768 B |           1 |
+| anaseto/gruid     |      13 µs |       +95% | 2.1 KiB |           8 |
+| kelindar/tile     |      25 µs |       3.7× |   256 B |           1 |
+| quasilyte/pathing | **6.7 µs** |          – |   **0** |       **0** |
+| s0rg/grid         |     128 µs |        19× | 164 KiB |        2.3k |
+
+<!-- /benchmarks -->
+
 ## Resources
 
 - [Go libraries for 2D games: geometry, hexagon and grid][link-post-libraries]
