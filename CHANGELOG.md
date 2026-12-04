@@ -6,25 +6,27 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 
-## [Unreleased](https://github.com/gravitton/grid/compare/v1.6.1...main)
+## [Unreleased](https://github.com/gravitton/grid/compare/v1.7.0...main)
+
+## [v1.7.0](https://github.com/gravitton/grid/compare/v1.6.1...v1.7.0) (2026-12-03)
 
 ### Added
-- `Square.Chunk`, `ChunkCenter`, `ChunkLocal` and `ChunkIndex` return the chunk of a given radius holding a square under a movement, the center of a chunk, a square relative to the center of its chunk, and its index within the chunk, below `RangeLen` of the radius, and `SqFromChunkIndex` the square of an index, for chunked and wrap-around maps, exact in integers; a negative radius panics with an error wrapping `ErrNegativeChunkRadius`, and a movement outside the constants with one wrapping `ErrUnknownMovement`
-- `Square.Circle` and `CircleSeq` return the indices whose centers lie within a Euclidean radius, border included, in the order of a region; a NaN or infinite radius panics
-- `Square.SectorContains` reports whether an index is in a sector without walking it
-- `Square.FieldOfViewSector` and `FieldOfViewSectorSeq` return the indices of a sector a square sees, asking `blocked` only about what a line to one of them passes
-- `Square.Length` returns the number of steps from the origin under a movement
-- `ParseSquare` returns the square in the form `String` prints
-- `Grid.CoverSegment` and `CoverRay` return the cells a segment or a ray of the world crosses, in order along it and clipped to the grid, and `CoverSegmentSeq` and `CoverRaySeq` walk them
-- `Field.StepsTo` returns a path as `Steps`, the steps between its indices in two bits each on a square grid moving in four directions and three on any other, where an index takes sixteen bytes; `Steps.All` walks it back
+- `Square.Chunk`, `ChunkCenter`, `ChunkLocal`, `ChunkIndex` and `SqFromChunkIndex`, for chunked and wrap-around maps; a negative radius panics with `ErrNegativeChunkRadius`
+- `Square.Circle` and `CircleSeq`, the indices within a Euclidean radius
+- `Square.SectorContains`, whether an index is in a sector
+- `Square.FieldOfViewSector` and `FieldOfViewSectorSeq`, the indices of a sector a square sees
+- `Square.Length`, the number of steps from the origin under a movement
+- `ParseSquare`, the square in the form `String` prints
+- `Grid.CoverSegment` and `CoverRay`, the cells a segment or a ray crosses, with their `Seq` forms
+- `Field.StepsTo`, a path packed into two or three bits a step as `Steps`, which `Steps.All` walks back
 
 ### Changed
-- Require `geometry` v1.24.0
-- `Grid.CoverBox` walks the cells once rather than counting them first, in half the time on a hexagonal or isometric grid
-- Searches counting steps, those with a nil `cost`, keep their frontier in levels of whole priorities rather than a binary heap, and every search makes room at first for a band along the way to its goal rather than for every cell within its distance: a path takes from a third to nine tenths less time, and 96 KiB rather than 145 MiB across an open grid of 3072 a side
-- `Path` and the searches returning a path keep the room of their field for the next one, so a path allocates itself alone once a search as large has run
-- A field keeps 4 bytes a cell where a breadth-first search returns it, rather than 8, and 12 rather than 16 where its search weighs its steps; it reads its paths back by the neighbors one step nearer, and where two are as near, `Next`, `PathTo` and `StepsTo` take the first in the order of the directions
-- `FieldOfViewSeq` on a square grid traces no line until a ring holds a refusal, a fifth of the time on an open map, and `Square.FieldOfViewSector` remembers what `blocked` said over the box of the sector alone, so a ray of radius 2000 takes 34 KiB rather than 16 MiB
+- Require `geometry` v1.24.0, `hexagon` v1.9.2 and `container` v1.1.1
+- `Grid.CoverBox` walks the cells once, in half the time on a hexagonal or isometric grid
+- Searches counting steps keep their frontier in levels rather than a heap, and every search starts with room for a band toward its goal: a path takes a third to nine tenths less time and far less memory
+- `Path` and the searches returning a path reuse the room of their field, so a path allocates itself alone
+- A field keeps 4 bytes a cell from a breadth-first search, 12 from a weighted one, and reads its paths back through the neighbors, the first in the order of the directions where two tie
+- `FieldOfViewSeq` on a square grid traces no line until a ring holds a refusal, a fifth of the time on an open map, and `Square.FieldOfViewSector` remembers its answers over the sector's box alone
 
 ## [v1.6.1](https://github.com/gravitton/grid/compare/v1.6.0...v1.6.1) (2026-11-22)
 
