@@ -15,6 +15,8 @@
 [![Go Version][ico-go-version]][link-go]
 [![Software License][ico-license]][link-licence]
 
+[![Mentioned in Awesome Go][ico-awesome-go]][link-awesome-go]
+
 Generic 2D grids: rectangular, isometric and hexagonal, with sight and pathfinding
 
 <hr>
@@ -815,6 +817,7 @@ The MIT License (MIT). Please see [License File][link-licence] for more informat
 [ico-go-version]:           https://img.shields.io/github/go-mod/go-version/gravitton/grid?style=flat-square&color=007d9c
 [ico-go-dev-reference]:     https://img.shields.io/badge/go.dev-reference-007d9c?style=flat-square
 [ico-coverage]:             https://img.shields.io/coverallsCoverage/github/gravitton/grid?style=flat-square
+[ico-awesome-go]:           https://awesome.re/mentioned-badge-flat.svg
 
 [link-release]:             https://github.com/gravitton/grid/releases
 [link-go]:                  https://go.dev/doc/devel/release
@@ -823,6 +826,7 @@ The MIT License (MIT). Please see [License File][link-licence] for more informat
 [link-workflow]:            https://github.com/gravitton/grid/actions
 [link-go-dev-reference]:    https://pkg.go.dev/github.com/gravitton/grid
 [link-coverage]:            https://coveralls.io/github/gravitton/grid
+[link-awesome-go]:          https://github.com/avelino/awesome-go#game-development
 [link-post-libraries]:      https://gravitton.github.io/blog/posts/gravitton-libraries/
 [link-container]:           https://github.com/gravitton/container
 [link-geometry]:            https://github.com/gravitton/geometry
