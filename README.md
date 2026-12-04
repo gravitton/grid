@@ -658,21 +658,25 @@ Full reference: [pkg.go.dev][link-go-dev-reference].
 
 ## Benchmarks
 
-grid against [anaseto/gruid](https://codeberg.org/anaseto/gruid),
+`gravitton/grid` against [anaseto/gruid](https://codeberg.org/anaseto/gruid),
 [kelindar/tile](https://github.com/kelindar/tile),
 [quasilyte/pathing](https://github.com/quasilyte/pathing) and
 [s0rg/grid](https://github.com/s0rg/grid): medians of time, memory and
-allocations a call, the best of each column in bold. The other benchmarks, the libraries left out
-and how to read the numbers are in [docs/benchmarks](docs/benchmarks).
+allocations a call, the best of each column in bold. The other benchmarks and the libraries left out
+are in [docs/benchmarks](docs/benchmarks).
 
 <!-- benchmarks -->
 
 ### Paths
 
-A* from corner to corner, every step costing one: gravitton/grid's `PathAStar`, anaseto/gruid's
-`AstarPath`, kelindar/tile's `Path`, and s0rg/grid's `Path` given a step cost of one. Every library
-finds a path of the same length, checked step by step. The benchmark and the test that the libraries
-agree are in [path_test.go](docs/benchmarks/path_test.go).
+A* from corner to corner, every step costing one; every library finds a path of the same length,
+checked step by step. The benchmark and the test that the libraries agree are in
+[path_test.go](docs/benchmarks/path_test.go).
+
+`s0rg/grid` ranks a node by what its callback returns alone, with no estimate of the rest of the
+way, so it is given a step cost of one, a uniform-cost search; the callback of its README returns
+the distance to the goal, which is quicker but not the shortest, as `quasilyte/pathing`'s table
+times it.
 
 #### Open, 300 × 300
 
@@ -722,9 +726,12 @@ A depth-first maze; from corner to corner, along a path of millions of cells.
 
 A* on the five maps of [quasilyte/pathing's own
 benchmarks](https://github.com/quasilyte/pathing/tree/master/_bench), from their start to their
-finish, so its table and these read together. quasilyte/pathing joins here with `AStar.BuildPath`,
-since it builds paths of at most 56 steps. The benchmark and the test that the libraries agree are
-in [path_test.go](docs/benchmarks/path_test.go).
+finish, so its table and these read together. The benchmark and the test that the libraries agree
+are in [path_test.go](docs/benchmarks/path_test.go).
+
+`quasilyte/pathing` joins here alone: it packs a path into a fixed array of steps and a map into
+three bits a cell, and reuses one search state, so it allocates nothing, but caps a path at 56 steps
+and a map at eight kinds of cell.
 
 #### No walls
 

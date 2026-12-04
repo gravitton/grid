@@ -1,14 +1,13 @@
 package benchmarks
 
 import (
-	"fmt"
 	"image"
-	"math/rand/v2"
-	"sync"
+	"testing"
 
-	"codeberg.org/anaseto/gruid"
-	"codeberg.org/anaseto/gruid/paths"
-	"github.com/kelindar/tile"
+	anaseto "codeberg.org/anaseto/gruid"
+	anasetopaths "codeberg.org/anaseto/gruid/paths"
+	kelindar "github.com/kelindar/tile"
+	quasilyte "github.com/quasilyte/pathing"
 	s0rg "github.com/s0rg/grid"
 
 	geom "github.com/gravitton/geometry"
@@ -20,75 +19,58 @@ const (
 	wall
 )
 
-const largeSide = 3072
+const (
+	gravittonGrid    = "gravitton/grid"
+	gravittonGridSeq = "gravitton/grid/Seq"
+	anasetoGruid     = "anaseto/gruid"
+	kelindarTile     = "kelindar/tile"
+	quasilytePathing = "quasilyte/pathing"
+	s0rgGrid         = "s0rg/grid"
+)
+
+func testImplementations[R any](t *testing.T, plans []plan, implementations func(p plan) []implementation[R], agrees func(t *testing.T, p plan, got, want R)) {
+	for _, p := range plans {
+		t.Run(p.name, func(t *testing.T) {
+			all := implementations(p)
+			reference := all[0]
+			want := reference.answer()
+			for _, i := range all[1:] {
+				t.Run(i.library+" agrees with "+reference.library, func(t *testing.T) {
+					check := agrees
+					if i.agrees != nil {
+						check = i.agrees
+					}
+					check(t, p, i.answer(), want)
+				})
+			}
+		})
+	}
+}
+
+func benchmarkImplementations[R any](b *testing.B, plans []plan, implementations func(p plan) []implementation[R]) {
+	for _, p := range plans {
+		for _, i := range implementations(p) {
+			b.Run(p.name+"/"+i.library, func(b *testing.B) {
+				for b.Loop() {
+					i.measure()
+				}
+			})
+		}
+	}
+}
+
+type implementation[R any] struct {
+	library string
+	measure func()
+	answer  func() R
+	agrees  func(t *testing.T, p plan, got, want R)
+}
 
 type plan struct {
 	name        string
 	size        image.Point
 	walls       []bool
 	start, goal image.Point
-}
-
-func openPlan(side int) plan {
-	return plan{fmt.Sprintf("open-%d", side), image.Pt(side, side), make([]bool, side*side), image.Point{}, image.Pt(side-2, side-2)}
-}
-
-func mazePlan(side int) plan {
-	walls := make([]bool, side*side)
-	for i := range walls {
-		walls[i] = true
-	}
-
-	random := rand.New(rand.NewPCG(1, 2))
-	steps := [4]image.Point{{2, 0}, {0, 2}, {-2, 0}, {0, -2}}
-	room := image.Rect(0, 0, side-1, side-1)
-	walls[0] = false
-	stack := []image.Point{{}}
-	for len(stack) > 0 {
-		at := stack[len(stack)-1]
-		random.Shuffle(len(steps), func(i, j int) {
-			steps[i], steps[j] = steps[j], steps[i]
-		})
-
-		carved := false
-		for _, step := range steps {
-			next := at.Add(step)
-			if !next.In(room) || !walls[next.Y*side+next.X] {
-				continue
-			}
-
-			between := at.Add(step.Div(2))
-			walls[between.Y*side+between.X] = false
-			walls[next.Y*side+next.X] = false
-			stack = append(stack, next)
-			carved = true
-			break
-		}
-		if !carved {
-			stack = stack[:len(stack)-1]
-		}
-	}
-
-	return plan{fmt.Sprintf("maze-%d", side), image.Pt(side, side), walls, image.Point{}, image.Pt(side-2, side-2)}
-}
-
-func layoutPlan(name string, rows []string) plan {
-	p := plan{name: name, size: image.Pt(len(rows[0]), len(rows))}
-	p.walls = make([]bool, p.size.X*p.size.Y)
-	for y, row := range rows {
-		for x, mark := range row {
-			switch mark {
-			case 'x':
-				p.walls[y*p.size.X+x] = true
-			case 'S':
-				p.start = image.Pt(x, y)
-			case 'F':
-				p.goal = image.Pt(x, y)
-			}
-		}
-	}
-
-	return p
 }
 
 func (p plan) isWall(at image.Point) bool {
@@ -122,20 +104,28 @@ func (p plan) all() []image.Point {
 	return points
 }
 
-func gridOf(p plan, movement grid.Movement) *grid.Grid[uint32] {
+func (p plan) grid(movement grid.Movement) *grid.Grid[uint32] {
 	g := grid.NewRect[uint32](geom.Sz(p.size.X, p.size.Y), grid.RectCellScale(1), func(options *grid.SquareOptions) {
 		options.Movement = movement
 	})
 	for cell := range g.All() {
-		cell.Set(p.value(pointOf(cell.Index())))
+		cell.Set(p.value(image.Point(cell.Index())))
 	}
 
 	return g
 }
 
-func tileOf(p plan) *tile.Grid[string] {
+func (p plan) anasetoRange() anaseto.Range {
+	return anaseto.NewRange(0, 0, p.size.X, p.size.Y)
+}
+
+func (p plan) anasetoMap() anasetoMap {
+	return anasetoMap{p, &anasetopaths.Neighbors{}}
+}
+
+func (p plan) kelindar() *kelindar.Grid[string] {
 	size := image.Pt(roundUpToThree(p.size.X), roundUpToThree(p.size.Y))
-	g := tile.NewGrid(int16(size.X), int16(size.Y))
+	g := kelindar.NewGrid(int16(size.X), int16(size.Y))
 	for y := range size.Y {
 		for x := range size.X {
 			if !p.isOpen(image.Pt(x, y)) {
@@ -147,66 +137,73 @@ func tileOf(p plan) *tile.Grid[string] {
 	return g
 }
 
-func s0rgOf(p plan) *s0rg.Map[uint32] {
-	g := s0rg.New[uint32](image.Rectangle{Max: p.size})
+func (p plan) quasilyteGrid() *quasilyte.Grid {
+	g := quasilyte.NewGrid(quasilyte.GridConfig{WorldWidth: uint(p.size.X * 32), WorldHeight: uint(p.size.Y * 32)})
 	for _, at := range p.all() {
-		g.Set(at, p.value(at))
+		if p.isWall(at) {
+			g.SetCellTile(toQuasilyte(at), 1)
+		}
 	}
 
 	return g
 }
 
-func gruidRangeOf(p plan) gruid.Range {
-	return gruid.NewRange(0, 0, p.size.X, p.size.Y)
+func (p plan) quasilyteAStar() *quasilyte.AStar {
+	return quasilyte.NewAStar(quasilyte.AStarConfig{NumCols: uint(p.size.X), NumRows: uint(p.size.Y)})
 }
 
-type gruidMap struct {
+func (p plan) s0rg() *s0rg.Map[uint32] {
+	m := s0rg.New[uint32](image.Rectangle{Max: p.size})
+	for _, at := range p.all() {
+		m.Set(at, p.value(at))
+	}
+
+	return m
+}
+
+type anasetoMap struct {
 	plan      plan
-	neighbors *paths.Neighbors
+	neighbors *anasetopaths.Neighbors
 }
 
-func gruidMapOf(p plan) gruidMap {
-	return gruidMap{p, &paths.Neighbors{}}
-}
-
-func (m gruidMap) Neighbors(at gruid.Point) []gruid.Point {
+func (m anasetoMap) Neighbors(at anaseto.Point) []anaseto.Point {
 	return m.neighbors.Cardinal(at, m.isOpen)
 }
 
-func (m gruidMap) Cost(gruid.Point, gruid.Point) int {
+func (m anasetoMap) Cost(anaseto.Point, anaseto.Point) int {
 	return 1
 }
 
-func (m gruidMap) Estimation(from, to gruid.Point) int {
-	return paths.DistanceManhattan(from, to)
+func (m anasetoMap) Estimation(from, to anaseto.Point) int {
+	return anasetopaths.DistanceManhattan(from, to)
 }
 
-func (m gruidMap) isOpen(at gruid.Point) bool {
-	return m.plan.isOpen(imagePointOf(at))
+func (m anasetoMap) isOpen(at anaseto.Point) bool {
+	return m.plan.isOpen(fromAnaseto(at))
 }
 
 func roundUpToThree(n int) int {
 	return (n + 2) / 3 * 3
 }
 
-func indexOf(at image.Point) grid.Index {
-	return geom.Pt(at.X, at.Y)
+func toAnaseto(point image.Point) anaseto.Point {
+	return anaseto.Point{X: point.X, Y: point.Y}
 }
 
-func pointOf(index grid.Index) image.Point {
-	return image.Pt(index.X, index.Y)
+func fromAnaseto(point anaseto.Point) image.Point {
+	return image.Pt(point.X, point.Y)
 }
 
-func gruidPointOf(at image.Point) gruid.Point {
-	return gruid.Point{X: at.X, Y: at.Y}
+func toKelindar(point image.Point) kelindar.Point {
+	return kelindar.At(int16(point.X), int16(point.Y))
 }
 
-func imagePointOf(at gruid.Point) image.Point {
-	return image.Pt(at.X, at.Y)
+func fromKelindar(point kelindar.Point) image.Point {
+	return image.Pt(int(point.X), int(point.Y))
 }
 
-func tilePointOf(at image.Point) tile.Point {
-	return tile.At(int16(at.X), int16(at.Y))
+func toQuasilyte(point image.Point) quasilyte.GridCoord {
+	return quasilyte.GridCoord{X: point.X, Y: point.Y}
 }
 
 func passable(cell grid.Cell[uint32]) bool {
@@ -217,7 +214,7 @@ func blocked(cell grid.Cell[uint32]) bool {
 	return *cell.Value() == wall
 }
 
-func tileCost(value tile.Value) uint16 {
+func kelindarCost(value kelindar.Value) uint16 {
 	if value == wall {
 		return 0
 	}
@@ -233,23 +230,8 @@ func s0rgTransparent(_ image.Point, _ float64, value uint32) bool {
 	return value == open
 }
 
-func manhattan(a, b image.Point) int {
-	return abs(a.X-b.X) + abs(a.Y-b.Y)
-}
-
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-
-	return n
-}
-
 var (
 	sink int
 
-	plans = sync.OnceValue(func() []plan {
-		return []plan{openPlan(300), mazePlan(300), openPlan(largeSide), mazePlan(largeSide)}
-	})
 	s0rgCardinal = s0rg.Points(s0rg.DirectionsCardinal...)
 )

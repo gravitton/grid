@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"fmt"
 	"io"
 	"log"
@@ -10,16 +11,17 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 func main() {
-	results, err := parseResults(os.Stdin)
+	parsed, err := parseResults(os.Stdin)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	for _, p := range pages {
-		if err := p.write(results); err != nil {
+		if err := p.write(parsed); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -31,7 +33,7 @@ type page struct {
 	groups []group
 }
 
-func (p page) write(results results) error {
+func (p page) write(r results) error {
 	text, err := os.ReadFile(p.path)
 	if err != nil {
 		return err
@@ -48,7 +50,9 @@ func (p page) write(results results) error {
 
 	var tables strings.Builder
 	for _, g := range p.groups {
-		g.write(&tables, results, p.base)
+		if err := g.write(&tables, r, p.base); err != nil {
+			return err
+		}
 	}
 
 	return os.WriteFile(p.path, []byte(before+startMarker+"\n"+tables.String()+"\n"+endMarker+after), 0o644)
@@ -59,33 +63,43 @@ type group struct {
 	title       string
 	description string
 	source      string
+	notes       string
 }
 
-func (g group) write(w io.Writer, results results, base string) {
-	inputs := results.inputs(g.benchmark)
+func (g group) write(w io.Writer, r results, base string) error {
+	inputs := r.inputs(g.benchmark)
 	if len(inputs) == 0 {
-		return
+		return nil
 	}
 
 	fmt.Fprintf(w, "\n### %s\n\n%s\n", g.title, wrap(fmt.Sprintf("%s The benchmark and the test that the libraries agree are in [%s](%s).", g.description, g.source, base+g.source)))
+	if g.notes != "" {
+		fmt.Fprintf(w, "\n%s\n", wrap(g.notes))
+	}
 	if len(inputs) == 1 {
 		fmt.Fprintln(w)
-		results.writeTable(w, g.benchmark, inputs[0])
-		return
+		r.writeTable(w, g.benchmark, inputs[0])
+		return nil
 	}
 
 	for _, input := range inputs {
-		m := mapOf(input)
+		m, found := maps[input]
+		if !found {
+			return fmt.Errorf("tables: map %s has no title", input)
+		}
+
 		fmt.Fprintf(w, "\n#### %s\n\n%s\n\n", m.title, wrap(m.description))
-		results.writeTable(w, g.benchmark, input)
+		r.writeTable(w, g.benchmark, input)
 	}
+
+	return nil
 }
 
 func wrap(text string) string {
 	var lines []string
 	line := ""
 	for _, word := range strings.Fields(text) {
-		if line != "" && len([]rune(line))+1+len([]rune(word)) > lineWidth {
+		if line != "" && utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) > lineWidth {
 			lines = append(lines, line)
 			line = ""
 		}
@@ -101,14 +115,6 @@ func wrap(text string) string {
 type mapInfo struct {
 	title       string
 	description string
-}
-
-func mapOf(input string) mapInfo {
-	if m, ok := maps[input]; ok {
-		return m
-	}
-
-	return mapInfo{input, ""}
 }
 
 type metric int
@@ -221,7 +227,7 @@ func (r results) writeTable(w io.Writer, benchmark, input string) {
 	var best [3]float64
 	for _, m := range metrics() {
 		best[m] = slices.MinFunc(rows, func(a, b row) int {
-			return compareFloats(a.medians[m], b.medians[m])
+			return cmp.Compare(a.medians[m], b.medians[m])
 		}).medians[m]
 	}
 
@@ -278,38 +284,23 @@ func (r results) medians(k key) ([3]float64, bool) {
 		for i, sample := range samples {
 			values[i] = sample[m]
 		}
-		medians[m] = medianOf(values)
+		slices.Sort(values)
+
+		middle := len(values) / 2
+		medians[m] = values[middle]
+		if len(values)%2 == 0 {
+			medians[m] = (values[middle-1] + values[middle]) / 2
+		}
 	}
 
 	return medians, true
-}
-
-func medianOf(values []float64) float64 {
-	slices.Sort(values)
-	middle := len(values) / 2
-	if len(values)%2 == 0 {
-		return (values[middle-1] + values[middle]) / 2
-	}
-
-	return values[middle]
-}
-
-func compareFloats(a, b float64) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	default:
-		return 0
-	}
 }
 
 func writeCells(w io.Writer, cells [][]string) {
 	widths := make([]int, len(cells[0]))
 	for _, line := range cells {
 		for i, cell := range line {
-			widths[i] = max(widths[i], len([]rune(cell)))
+			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
 		}
 	}
 
@@ -331,7 +322,7 @@ func writeCells(w io.Writer, cells [][]string) {
 }
 
 func pad(cell string, width int, right bool) string {
-	space := strings.Repeat(" ", width-len([]rune(cell)))
+	space := strings.Repeat(" ", width-utf8.RuneCountInString(cell))
 	if right {
 		return space + cell
 	}
@@ -370,69 +361,112 @@ const (
 )
 
 var (
-	benchmarkLine = regexp.MustCompile(`^Benchmark(\w+)/([^/\s]+)/([^/\s]+?)(?:-\d+)?\s+\d+\s+([\d.]+) ns/op\s+([\d.]+) B/op\s+([\d.]+) allocs/op`)
+	benchmarkLine = regexp.MustCompile(`^Benchmark(\w+)/([^/\s]+)/(\S+?)(?:-\d+)?\s+\d+\s+([\d.]+) ns/op\s+([\d.]+) B/op\s+([\d.]+) allocs/op`)
 
 	libraries = []library{
-		{"grid", "gravitton/grid"},
-		{"grid-seq", "gravitton/grid, `Seq` form"},
-		{"gruid", "anaseto/gruid"},
-		{"tile", "kelindar/tile"},
-		{"pathing", "quasilyte/pathing"},
-		{"s0rg", "s0rg/grid"},
+		{key: "gravitton/grid", name: "gravitton/grid"},
+		{key: "gravitton/grid/Seq", name: "gravitton/grid, `Seq` form"},
+		{key: "anaseto/gruid", name: "anaseto/gruid"},
+		{key: "kelindar/tile", name: "kelindar/tile"},
+		{key: "quasilyte/pathing", name: "quasilyte/pathing"},
+		{key: "s0rg/grid", name: "s0rg/grid"},
 	}
 
 	maps = map[string]mapInfo{
-		"open-300":    {"Open, 300 × 300", "No walls; from the top-left corner to the cell diagonal to the bottom-right one."},
-		"maze-300":    {"Maze, 300 × 300", "A depth-first maze, its passages on the even indices; from corner to corner."},
-		"open-3072":   {"Open, 3072 × 3072", "No walls; from corner to corner."},
-		"maze-3072":   {"Maze, 3072 × 3072", "A depth-first maze; from corner to corner, along a path of millions of cells."},
-		"no_walls":    {"No walls", "Nothing in the way, 50 × 50."},
-		"simple_wall": {"Simple wall", "One wall down the whole map between the start and the finish, 50 × 50."},
-		"pocket_wall": {"Pocket wall", "The start in a pocket that opens away from the finish, 50 × 50."},
-		"multi_wall":  {"Several walls", "Walls in several directions around the start, 50 × 50."},
-		"large_map":   {"Large map", "Tighter walls around the start, in the corner of a map 2050 cells wide and 50 high."},
+		"open-300": {
+			title:       "Open, 300 × 300",
+			description: "No walls; from the top-left corner to the cell diagonal to the bottom-right one.",
+		},
+		"maze-300": {
+			title:       "Maze, 300 × 300",
+			description: "A depth-first maze, its passages on the even indices; from corner to corner.",
+		},
+		"open-3072": {
+			title:       "Open, 3072 × 3072",
+			description: "No walls; from corner to corner.",
+		},
+		"maze-3072": {
+			title:       "Maze, 3072 × 3072",
+			description: "A depth-first maze; from corner to corner, along a path of millions of cells.",
+		},
+		"no_walls": {
+			title:       "No walls",
+			description: "Nothing in the way, 50 × 50.",
+		},
+		"simple_wall": {
+			title:       "Simple wall",
+			description: "One wall down the whole map between the start and the finish, 50 × 50.",
+		},
+		"pocket_wall": {
+			title:       "Pocket wall",
+			description: "The start in a pocket that opens away from the finish, 50 × 50.",
+		},
+		"multi_wall": {
+			title:       "Several walls",
+			description: "Walls in several directions around the start, 50 × 50.",
+		},
+		"large_map": {
+			title:       "Large map",
+			description: "Tighter walls around the start, in the corner of a map 2050 cells wide and 50 high.",
+		},
 	}
 
-	groups = []group{
+	packageGroups = []group{
 		{
-			"Path", "Paths",
-			"A* from corner to corner, every step costing one: gravitton/grid's `PathAStar`, anaseto/gruid's `AstarPath`, kelindar/tile's `Path`, and s0rg/grid's `Path` given a step cost of one. Every library finds a path of the same length, checked step by step.",
-			"path_test.go",
+			benchmark:   "Path",
+			title:       "Paths",
+			description: "A* from corner to corner, every step costing one; every library finds a path of the same length, checked step by step.",
+			source:      "path_test.go",
+			notes:       "`s0rg/grid` ranks a node by what its callback returns alone, with no estimate of the rest of the way, so it is given a step cost of one, a uniform-cost search; the callback of its README returns the distance to the goal, which is quicker but not the shortest, as `quasilyte/pathing`'s table times it.",
 		},
 		{
-			"ShortPath", "Short paths",
-			"A* on the five maps of [quasilyte/pathing's own benchmarks](https://github.com/quasilyte/pathing/tree/master/_bench), from their start to their finish, so its table and these read together. quasilyte/pathing joins here with `AStar.BuildPath`, since it builds paths of at most 56 steps.",
-			"path_test.go",
+			benchmark:   "ShortPath",
+			title:       "Short paths",
+			description: "A* on the five maps of [quasilyte/pathing's own benchmarks](https://github.com/quasilyte/pathing/tree/master/_bench), from their start to their finish, so its table and these read together.",
+			source:      "path_test.go",
+			notes:       "`quasilyte/pathing` joins here alone: it packs a path into a fixed array of steps and a map into three bits a cell, and reuses one search state, so it allocates nothing, but caps a path at 56 steps and a map at eight kinds of cell.",
+		},
+	}
+
+	moduleGroups = []group{
+		{
+			benchmark:   "Steps",
+			title:       "Held paths",
+			description: "A path of the short paths above, held packed and walked back to its cells; both walks give a path as long as A*'s, checked step by step.",
+			source:      "steps_test.go",
+			notes:       "Both hold two bits a step. `quasilyte/pathing`'s path is 16 bytes held by value, at most 56 steps; `gravitton/grid`'s holds any length in a header of 72 bytes and a word of 8 bytes per 32 steps.",
 		},
 		{
-			"Steps", "Held paths",
-			"A path of the short paths above held packed and walked back to its cells: gravitton/grid's `Steps.All`, read off `Field.StepsTo` in two bits a step, and quasilyte/pathing's `GridPath`, built by `AStar.BuildPath` in two bits a step. A `GridPath` is 16 bytes held by value, at most 56 steps; a `Steps` holds any length in a header of 72 bytes and a word of 8 per 32 steps. Both walks give a path as long as A*'s, checked step by step.",
-			"steps_test.go",
+			benchmark:   "Neighbors",
+			title:       "Neighbors",
+			description: "The four neighbors of every cell of the open map of 300 × 300, one call a cell.",
+			source:      "neighbors_test.go",
+			notes:       "`anaseto/gruid` returns a slice it reuses; `gravitton/grid` allocates the slice it returns, and its `Seq` form allocates nothing.",
 		},
 		{
-			"Neighbors", "Neighbors",
-			"The four neighbors of every cell of the open map of 300 × 300: gravitton/grid's `Neighbors` and `NeighborsSeq`, anaseto/gruid's `Neighbors.Cardinal`, kelindar/tile's `Neighbors` and s0rg/grid's `Neighbours`.",
-			"neighbors_test.go",
+			benchmark:   "FieldOfView",
+			title:       "Field of view",
+			description: "The cells in sight within 16 steps of the center, every grid moving in eight directions.",
+			source:      "fieldofview_test.go",
+			notes:       "`anaseto/gruid` walks only what is in sight, so it is fastest where little is seen, as in the maze, where it also sees a few cells past the corners of a corridor, walls and open ground, that `gravitton/grid` does not. `s0rg/grid` limits a cell by its depth in its octant plus its Euclidean distance, so it is given twice the radius, which sees every cell within the radius and none past it on either axis. In the maze each library follows its own rule of sight past a corner, so the test checks the open map alone.",
 		},
 		{
-			"FieldOfView", "Field of view",
-			"The cells in sight within 16 steps of the center, every grid moving in eight directions: gravitton/grid's `FieldOfView` and `FieldOfViewSeq`, anaseto/gruid's `SSCVisionMap` and s0rg/grid's `CastShadow`.",
-			"fieldofview_test.go",
+			benchmark:   "Field",
+			title:       "Fields",
+			description: "The number of steps from the top-left corner to every cell, checked cell for cell.",
+			source:      "field_test.go",
+			notes:       "`anaseto/gruid`'s map covers the whole map, built once and reused; `gravitton/grid` builds a field for each call.",
 		},
 		{
-			"Field", "Fields",
-			"The number of steps from the top-left corner to every cell: gravitton/grid's `FieldBreadthFirst` and anaseto/gruid's `BreadthFirstMap`, which agree cell for cell.",
-			"field_test.go",
-		},
-		{
-			"Reachable", "Reachable cells",
-			"The cells within 16 steps of the center and the steps to each: gravitton/grid's `Reachable` and anaseto/gruid's `BreadthFirstMap` given a maximal cost.",
-			"field_test.go",
+			benchmark:   "Reachable",
+			title:       "Reachable cells",
+			description: "The cells within 16 steps of the center and the steps to each.",
+			source:      "field_test.go",
 		},
 	}
 
 	pages = []page{
-		{"README.md", "", groups},
-		{"../../README.md", "docs/benchmarks/", groups[:2]},
+		{path: "README.md", groups: slices.Concat(packageGroups, moduleGroups)},
+		{path: "../../README.md", base: "docs/benchmarks/", groups: packageGroups},
 	}
 )

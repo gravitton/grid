@@ -4,76 +4,113 @@ import (
 	"image"
 	"testing"
 
-	"codeberg.org/anaseto/gruid"
-	"codeberg.org/anaseto/gruid/paths"
+	anaseto "codeberg.org/anaseto/gruid"
+	anasetopaths "codeberg.org/anaseto/gruid/paths"
 
+	"github.com/gravitton/assert"
+	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/grid"
 )
 
 const budget = 16
 
 func TestField(t *testing.T) {
-	for _, p := range plans()[:2] {
-		t.Run(p.name+"/gruid agrees with grid", func(t *testing.T) {
-			field := gridOf(p, grid.MovementCardinal).FieldBreadthFirst(indexOf(p.start), passable)
-			testDistances(t, p, field, p.start, p.size.X*p.size.Y)
-		})
-	}
+	testImplementations(t, plans(), fields, assertDistances)
 }
 
 func BenchmarkField(b *testing.B) {
-	for _, p := range plans()[:2] {
-		g := gridOf(p, grid.MovementCardinal)
-		start := indexOf(p.start)
-		b.Run(p.name+"/grid", func(b *testing.B) {
-			for b.Loop() {
-				sink += g.FieldBreadthFirst(start, passable).Len()
-			}
-		})
-		benchmarkGruidDistances(b, p, p.start, p.size.X*p.size.Y)
-	}
+	benchmarkImplementations(b, plans(), fields)
 }
 
 func TestReachable(t *testing.T) {
-	for _, p := range plans()[:2] {
-		t.Run(p.name+"/gruid agrees with grid", func(t *testing.T) {
-			field := gridOf(p, grid.MovementCardinal).Reachable(indexOf(p.center()), budget, passable, nil)
-			testDistances(t, p, field, p.center(), budget)
-		})
-	}
+	testImplementations(t, plans(), reachables, assertDistances)
 }
 
 func BenchmarkReachable(b *testing.B) {
-	for _, p := range plans()[:2] {
-		g := gridOf(p, grid.MovementCardinal)
-		center := indexOf(p.center())
-		b.Run(p.name+"/grid", func(b *testing.B) {
-			for b.Loop() {
-				sink += g.Reachable(center, budget, passable, nil).Len()
-			}
-		})
-		benchmarkGruidDistances(b, p, p.center(), budget)
+	benchmarkImplementations(b, plans(), reachables)
+}
+
+func assertDistances(t *testing.T, _ plan, got, want map[image.Point]int) {
+	t.Helper()
+
+	assert.Equal(t, got, want)
+}
+
+func fields(p plan) []implementation[map[image.Point]int] {
+	return []implementation[map[image.Point]int]{
+		gridField(p),
+		anasetoField(p),
 	}
 }
 
-func testDistances(t *testing.T, p plan, field grid.Field, start image.Point, maxCost int) {
-	pathRange := paths.NewPathRange(gruidRangeOf(p))
-	pathRange.BreadthFirstMap(gruidMapOf(p), []gruid.Point{gruidPointOf(start)}, maxCost)
-	for _, at := range p.all() {
-		want, reached := field.CostTo(indexOf(at))
-		got := pathRange.BreadthFirstMapAt(gruidPointOf(at))
-		if !reached && got <= maxCost || reached && float64(got) != want {
-			t.Fatalf("%v: %d, grid %v %t: ", at, got, want, reached)
-		}
+func reachables(p plan) []implementation[map[image.Point]int] {
+	return []implementation[map[image.Point]int]{
+		gridReachable(p),
+		anasetoReachable(p),
 	}
 }
 
-func benchmarkGruidDistances(b *testing.B, p plan, start image.Point, maxCost int) {
-	pathRange, m := paths.NewPathRange(gruidRangeOf(p)), gruidMapOf(p)
-	sources := []gruid.Point{gruidPointOf(start)}
-	b.Run(p.name+"/gruid", func(b *testing.B) {
-		for b.Loop() {
-			sink += len(pathRange.BreadthFirstMap(m, sources, maxCost))
-		}
+func gridField(p plan) implementation[map[image.Point]int] {
+	g, start := p.grid(grid.MovementCardinal), geom.PointFromImage[int](p.start)
+
+	return gridDistances(p, func() grid.Field {
+		return g.FieldBreadthFirst(start, passable)
 	})
+}
+
+func anasetoField(p plan) implementation[map[image.Point]int] {
+	return anasetoDistances(p, p.start, p.size.X*p.size.Y)
+}
+
+func gridReachable(p plan) implementation[map[image.Point]int] {
+	g, center := p.grid(grid.MovementCardinal), geom.PointFromImage[int](p.center())
+
+	return gridDistances(p, func() grid.Field {
+		return g.Reachable(center, budget, passable, nil)
+	})
+}
+
+func anasetoReachable(p plan) implementation[map[image.Point]int] {
+	return anasetoDistances(p, p.center(), budget)
+}
+
+func gridDistances(p plan, field func() grid.Field) implementation[map[image.Point]int] {
+	return implementation[map[image.Point]int]{
+		library: gravittonGrid,
+		measure: func() {
+			sink += field().Len()
+		},
+		answer: func() map[image.Point]int {
+			f, distances := field(), map[image.Point]int{}
+			for _, at := range p.all() {
+				if cost, reached := f.CostTo(geom.PointFromImage[int](at)); reached {
+					distances[at] = int(cost)
+				}
+			}
+
+			return distances
+		},
+	}
+}
+
+func anasetoDistances(p plan, start image.Point, maxCost int) implementation[map[image.Point]int] {
+	pathRange, m, sources := anasetopaths.NewPathRange(p.anasetoRange()), p.anasetoMap(), []anaseto.Point{toAnaseto(start)}
+
+	return implementation[map[image.Point]int]{
+		library: anasetoGruid,
+		measure: func() {
+			sink += len(pathRange.BreadthFirstMap(m, sources, maxCost))
+		},
+		answer: func() map[image.Point]int {
+			pathRange.BreadthFirstMap(m, sources, maxCost)
+			distances := map[image.Point]int{}
+			for _, at := range p.all() {
+				if cost := pathRange.BreadthFirstMapAt(toAnaseto(at)); cost <= maxCost {
+					distances[at] = cost
+				}
+			}
+
+			return distances
+		},
+	}
 }

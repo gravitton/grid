@@ -6,6 +6,7 @@ replace github.com/gravitton/grid => ../..
 
 require (
 	codeberg.org/anaseto/gruid v0.28.0
+	github.com/gravitton/assert v1.9.0
 	github.com/gravitton/geometry v1.24.0
 	github.com/gravitton/grid v1.6.1
 	github.com/kelindar/tile v1.7.0

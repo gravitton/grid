@@ -2,104 +2,120 @@ package benchmarks
 
 import (
 	"image"
-	"slices"
 	"testing"
 
-	"codeberg.org/anaseto/gruid"
-	"codeberg.org/anaseto/gruid/paths"
-	"github.com/kelindar/tile"
+	anaseto "codeberg.org/anaseto/gruid"
+	anasetopaths "codeberg.org/anaseto/gruid/paths"
+	kelindar "github.com/kelindar/tile"
 
+	"github.com/gravitton/assert"
+	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/grid"
 )
 
 func TestNeighbors(t *testing.T) {
-	p := plans()[0]
-	cases := neighborhoods(p)
-	for _, c := range cases[1:] {
-		t.Run(c.name+" agrees with grid", func(t *testing.T) {
-			for _, at := range p.all() {
-				want, got := neighborsOf(cases[0], at), neighborsOf(c, at)
-				if !slices.Equal(got, want) {
-					t.Fatalf("%v: %v, grid %v: ", at, got, want)
-				}
-			}
-		})
-	}
+	testImplementations(t, []plan{openPlan(smallSide)}, neighborhoods, assertNeighbors)
 }
 
 func BenchmarkNeighbors(b *testing.B) {
-	p := plans()[0]
-	points := p.all()
-	for _, c := range neighborhoods(p) {
-		b.Run(p.name+"/"+c.name, func(b *testing.B) {
-			for b.Loop() {
-				for _, at := range points {
-					c.visit(at, func(image.Point) {
-						sink++
-					})
-				}
-			}
-		})
+	benchmarkImplementations(b, []plan{openPlan(smallSide)}, neighborhoods)
+}
+
+func assertNeighbors(t *testing.T, p plan, got, want [][]image.Point) {
+	t.Helper()
+
+	for i, at := range p.all() {
+		if !assert.EqualUnordered(t, got[i], want[i], at.String()+": ") {
+			return
+		}
 	}
 }
 
-type neighborhood struct {
-	name  string
-	visit func(at image.Point, visit func(image.Point))
-}
-
-func neighborhoods(p plan) []neighborhood {
-	g := gridOf(p, grid.MovementCardinal)
-	tiles := tileOf(p)
-	s0rgMap := s0rgOf(p)
-	gruidNeighbors, gruidRange := &paths.Neighbors{}, gruidRangeOf(p)
-	inGruidRange := func(at gruid.Point) bool {
-		return at.In(gruidRange)
-	}
-
-	return []neighborhood{
-		{"grid", func(at image.Point, visit func(image.Point)) {
-			for _, index := range g.Neighbors(indexOf(at)) {
-				visit(pointOf(index))
-			}
-		}},
-		{"grid-seq", func(at image.Point, visit func(image.Point)) {
-			for index := range g.NeighborsSeq(indexOf(at)) {
-				visit(pointOf(index))
-			}
-		}},
-		{"tile", func(at image.Point, visit func(image.Point)) {
-			tiles.Neighbors(int16(at.X), int16(at.Y), func(next tile.Point, _ tile.Tile[string]) {
-				visit(image.Pt(int(next.X), int(next.Y)))
-			})
-		}},
-		{"s0rg", func(at image.Point, visit func(image.Point)) {
-			s0rgMap.Neighbours(at, s0rgCardinal, func(next image.Point, _ uint32) bool {
-				visit(next)
-				return true
-			})
-		}},
-		{"gruid", func(at image.Point, visit func(image.Point)) {
-			for _, next := range gruidNeighbors.Cardinal(gruidPointOf(at), inGruidRange) {
-				visit(imagePointOf(next))
-			}
-		}},
+func neighborhoods(p plan) []implementation[[][]image.Point] {
+	return []implementation[[][]image.Point]{
+		gridNeighbors(p),
+		gridNeighborsSeq(p),
+		anasetoNeighbors(p),
+		kelindarNeighbors(p),
+		s0rgNeighbors(p),
 	}
 }
 
-func neighborsOf(c neighborhood, at image.Point) []image.Point {
-	var points []image.Point
-	c.visit(at, func(next image.Point) {
-		points = append(points, next)
+func gridNeighbors(p plan) implementation[[][]image.Point] {
+	g := p.grid(grid.MovementCardinal)
+
+	return neighborhood(gravittonGrid, p, func(at image.Point, visit func(image.Point)) {
+		for _, index := range g.Neighbors(geom.PointFromImage[int](at)) {
+			visit(image.Point(index))
+		}
 	})
-
-	return slices.SortedFunc(slices.Values(points), compare)
 }
 
-func compare(a, b image.Point) int {
-	if a.Y != b.Y {
-		return a.Y - b.Y
+func gridNeighborsSeq(p plan) implementation[[][]image.Point] {
+	g := p.grid(grid.MovementCardinal)
+
+	return neighborhood(gravittonGridSeq, p, func(at image.Point, visit func(image.Point)) {
+		for index := range g.NeighborsSeq(geom.PointFromImage[int](at)) {
+			visit(image.Point(index))
+		}
+	})
+}
+
+func anasetoNeighbors(p plan) implementation[[][]image.Point] {
+	neighbors, bounds := &anasetopaths.Neighbors{}, p.anasetoRange()
+	inBounds := func(at anaseto.Point) bool {
+		return at.In(bounds)
 	}
 
-	return a.X - b.X
+	return neighborhood(anasetoGruid, p, func(at image.Point, visit func(image.Point)) {
+		for _, next := range neighbors.Cardinal(toAnaseto(at), inBounds) {
+			visit(fromAnaseto(next))
+		}
+	})
+}
+
+func kelindarNeighbors(p plan) implementation[[][]image.Point] {
+	g := p.kelindar()
+
+	return neighborhood(kelindarTile, p, func(at image.Point, visit func(image.Point)) {
+		g.Neighbors(int16(at.X), int16(at.Y), func(next kelindar.Point, _ kelindar.Tile[string]) {
+			visit(fromKelindar(next))
+		})
+	})
+}
+
+func s0rgNeighbors(p plan) implementation[[][]image.Point] {
+	m := p.s0rg()
+
+	return neighborhood(s0rgGrid, p, func(at image.Point, visit func(image.Point)) {
+		m.Neighbours(at, s0rgCardinal, func(next image.Point, _ uint32) bool {
+			visit(next)
+			return true
+		})
+	})
+}
+
+func neighborhood(library string, p plan, neighbors func(at image.Point, visit func(image.Point))) implementation[[][]image.Point] {
+	points := p.all()
+
+	return implementation[[][]image.Point]{
+		library: library,
+		measure: func() {
+			for _, at := range points {
+				neighbors(at, func(image.Point) {
+					sink++
+				})
+			}
+		},
+		answer: func() [][]image.Point {
+			found := make([][]image.Point, len(points))
+			for i, at := range points {
+				neighbors(at, func(next image.Point) {
+					found[i] = append(found[i], next)
+				})
+			}
+
+			return found
+		},
+	}
 }

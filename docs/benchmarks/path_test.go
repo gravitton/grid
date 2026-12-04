@@ -4,111 +4,99 @@ import (
 	"image"
 	"testing"
 
-	"codeberg.org/anaseto/gruid/paths"
-	"github.com/quasilyte/pathing"
+	anaseto "codeberg.org/anaseto/gruid/paths"
+	quasilyte "github.com/quasilyte/pathing"
 	s0rg "github.com/s0rg/grid"
 
+	"github.com/gravitton/assert"
+	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/grid"
 )
 
 func TestPath(t *testing.T) {
-	for _, p := range plans() {
-		t.Run(p.name, func(t *testing.T) {
-			if race && p.size.X == largeSide {
-				t.Skip("s0rg searches the large maps in gigabytes, more than the race detector holds")
-			}
-
-			testSearches(t, p, searches(p))
-		})
-	}
+	testImplementations(t, plans(), searches, assertShortestPath)
+	testImplementations(t, largePlans(), largeSearches, assertShortestPath)
 }
 
 func BenchmarkPath(b *testing.B) {
-	for _, p := range plans() {
-		benchmarkSearches(b, p, searches(p))
-	}
+	benchmarkImplementations(b, plans(), searches)
+	benchmarkImplementations(b, largePlans(), searches)
 }
 
 func TestShortPath(t *testing.T) {
-	for _, p := range quasilytePlans() {
-		t.Run(p.name, func(t *testing.T) {
-			testSearches(t, p, shortSearches(p))
-		})
-	}
+	testImplementations(t, shortPlans(), shortSearches, assertShortestPath)
 }
 
 func BenchmarkShortPath(b *testing.B) {
-	for _, p := range quasilytePlans() {
-		benchmarkSearches(b, p, shortSearches(p))
-	}
+	benchmarkImplementations(b, shortPlans(), shortSearches)
 }
 
-func testSearches(t *testing.T, p plan, searches []search) {
-	want := len(searches[0].find())
-	for _, s := range searches {
-		t.Run(s.name+" finds a shortest path", func(t *testing.T) {
-			got := s.find()
-			if len(got) != want {
-				t.Fatalf("%d cells, grid %d: ", len(got), want)
-			}
-			assertPath(t, p, got)
-		})
-	}
+func assertShortestPath(t *testing.T, p plan, got, want []image.Point) {
+	t.Helper()
+
+	assertPath(t, p, want)
+	assertPath(t, p, got)
+	assert.Length(t, got, len(want))
 }
 
 func assertPath(t *testing.T, p plan, path []image.Point) {
 	t.Helper()
 
-	if path[0] != p.start || path[len(path)-1] != p.goal {
-		t.Fatalf("from %v to %v: ", path[0], path[len(path)-1])
-	}
+	assert.NotEmpty(t, path)
+	assert.Equal(t, path[0], p.start, "start: ")
+	assert.Equal(t, path[len(path)-1], p.goal, "goal: ")
 	for i, at := range path {
-		if !p.isOpen(at) {
-			t.Fatalf("%v is not open: ", at)
-		}
-		if i > 0 && manhattan(path[i-1], at) != 1 {
-			t.Fatalf("%v to %v is not a step: ", path[i-1], at)
+		assert.True(t, p.isOpen(at), at.String()+" is open: ")
+		if i > 0 {
+			step := at.Sub(path[i-1])
+			assert.Equal(t, geom.Abs(step.X)+geom.Abs(step.Y), 1, path[i-1].String()+" to "+at.String()+": ")
 		}
 	}
 }
 
-func benchmarkSearches(b *testing.B, p plan, searches []search) {
-	for _, s := range searches {
-		b.Run(p.name+"/"+s.name, func(b *testing.B) {
-			for b.Loop() {
-				sink += s.length()
-			}
-		})
+func searches(p plan) []implementation[[]image.Point] {
+	return []implementation[[]image.Point]{
+		gridSearch(p),
+		anasetoSearch(p),
+		kelindarSearch(p),
+		s0rgSearch(p),
 	}
 }
 
-type search struct {
-	name   string
-	length func() int
-	find   func() []image.Point
+// largeSearches leaves out s0rg/grid, whose search of a large map takes seconds and gigabytes, more
+// than the race detector holds; it agrees with the others on the small maps, and the benchmark
+// still times it.
+func largeSearches(p plan) []implementation[[]image.Point] {
+	return []implementation[[]image.Point]{
+		gridSearch(p),
+		anasetoSearch(p),
+		kelindarSearch(p),
+	}
 }
 
-func searches(p plan) []search {
-	return []search{gridSearch(p), tileSearch(p), s0rgSearch(p), gruidSearch(p)}
+func shortSearches(p plan) []implementation[[]image.Point] {
+	return []implementation[[]image.Point]{
+		gridSearch(p),
+		anasetoSearch(p),
+		kelindarSearch(p),
+		quasilyteSearch(p),
+		s0rgSearch(p),
+	}
 }
 
-func shortSearches(p plan) []search {
-	return append(searches(p), pathingSearch(p))
-}
+func gridSearch(p plan) implementation[[]image.Point] {
+	g := p.grid(grid.MovementCardinal)
+	start, goal := geom.PointFromImage[int](p.start), geom.PointFromImage[int](p.goal)
 
-func gridSearch(p plan) search {
-	g := gridOf(p, grid.MovementCardinal)
-	start, goal := indexOf(p.start), indexOf(p.goal)
-
-	return search{
-		name: "grid",
-		length: func() int {
-			return len(g.PathAStar(start, goal, passable, nil))
+	return implementation[[]image.Point]{
+		library: gravittonGrid,
+		measure: func() {
+			sink += len(g.PathAStar(start, goal, passable, nil))
 		},
-		find: func() []image.Point {
+		answer: func() []image.Point {
 			var points []image.Point
 			for _, index := range g.PathAStar(start, goal, passable, nil) {
-				points = append(points, pointOf(index))
+				points = append(points, image.Point(index))
 			}
 
 			return points
@@ -116,21 +104,41 @@ func gridSearch(p plan) search {
 	}
 }
 
-func tileSearch(p plan) search {
-	tiles := tileOf(p)
-	start, goal := tilePointOf(p.start), tilePointOf(p.goal)
+func anasetoSearch(p plan) implementation[[]image.Point] {
+	pathRange, m := anaseto.NewPathRange(p.anasetoRange()), p.anasetoMap()
+	start, goal := toAnaseto(p.start), toAnaseto(p.goal)
 
-	return search{
-		name: "tile",
-		length: func() int {
-			path, _, _ := tiles.Path(start, goal, tileCost)
-			return len(path)
+	return implementation[[]image.Point]{
+		library: anasetoGruid,
+		measure: func() {
+			sink += len(pathRange.AstarPath(m, start, goal))
 		},
-		find: func() []image.Point {
-			path, _, _ := tiles.Path(start, goal, tileCost)
+		answer: func() []image.Point {
+			var points []image.Point
+			for _, at := range pathRange.AstarPath(m, start, goal) {
+				points = append(points, fromAnaseto(at))
+			}
+
+			return points
+		},
+	}
+}
+
+func kelindarSearch(p plan) implementation[[]image.Point] {
+	g := p.kelindar()
+	start, goal := toKelindar(p.start), toKelindar(p.goal)
+
+	return implementation[[]image.Point]{
+		library: kelindarTile,
+		measure: func() {
+			path, _, _ := g.Path(start, goal, kelindarCost)
+			sink += len(path)
+		},
+		answer: func() []image.Point {
+			path, _, _ := g.Path(start, goal, kelindarCost)
 			var points []image.Point
 			for _, at := range path {
-				points = append(points, image.Pt(int(at.X), int(at.Y)))
+				points = append(points, fromKelindar(at))
 			}
 
 			return points
@@ -138,16 +146,32 @@ func tileSearch(p plan) search {
 	}
 }
 
-func s0rgSearch(p plan) search {
-	m := s0rgOf(p)
+func quasilyteSearch(p plan) implementation[[]image.Point] {
+	g, finder, layer := p.quasilyteGrid(), p.quasilyteAStar(), quasilyte.MakeGridLayer([8]uint8{1})
+	start, goal := toQuasilyte(p.start), toQuasilyte(p.goal)
 
-	return search{
-		name: "s0rg",
-		length: func() int {
-			path, _ := m.Path(p.start, p.goal, s0rgCardinal, s0rg.DistanceManhattan, s0rgCost)
-			return len(path)
+	return implementation[[]image.Point]{
+		library: quasilytePathing,
+		measure: func() {
+			result := finder.BuildPath(g, start, goal, layer)
+			sink += result.Steps.Len() + 1
 		},
-		find: func() []image.Point {
+		answer: func() []image.Point {
+			return quasilytePoints(p.start, finder.BuildPath(g, start, goal, layer).Steps)
+		},
+	}
+}
+
+func s0rgSearch(p plan) implementation[[]image.Point] {
+	m := p.s0rg()
+
+	return implementation[[]image.Point]{
+		library: s0rgGrid,
+		measure: func() {
+			path, _ := m.Path(p.start, p.goal, s0rgCardinal, s0rg.DistanceManhattan, s0rgCost)
+			sink += len(path)
+		},
+		answer: func() []image.Point {
 			path, _ := m.Path(p.start, p.goal, s0rgCardinal, s0rg.DistanceManhattan, s0rgCost)
 			path[0] = p.start
 
@@ -156,54 +180,13 @@ func s0rgSearch(p plan) search {
 	}
 }
 
-func gruidSearch(p plan) search {
-	pathRange := paths.NewPathRange(gruidRangeOf(p))
-	m := gruidMapOf(p)
-	start, goal := gruidPointOf(p.start), gruidPointOf(p.goal)
-
-	return search{
-		name: "gruid",
-		length: func() int {
-			return len(pathRange.AstarPath(m, start, goal))
-		},
-		find: func() []image.Point {
-			var points []image.Point
-			for _, at := range pathRange.AstarPath(m, start, goal) {
-				points = append(points, imagePointOf(at))
-			}
-
-			return points
-		},
+func quasilytePoints(start image.Point, path quasilyte.GridPath) []image.Point {
+	points := []image.Point{start}
+	for path.HasNext() {
+		points = append(points, points[len(points)-1].Add(quasilyteSteps[path.Next()]))
 	}
+
+	return points
 }
 
-func pathingSearch(p plan) search {
-	g := pathing.NewGrid(pathing.GridConfig{WorldWidth: uint(p.size.X * 32), WorldHeight: uint(p.size.Y * 32)})
-	for _, at := range p.all() {
-		if p.isWall(at) {
-			g.SetCellTile(pathing.GridCoord{X: at.X, Y: at.Y}, 1)
-		}
-	}
-	finder := pathing.NewAStar(pathing.AStarConfig{NumCols: uint(p.size.X), NumRows: uint(p.size.Y)})
-	from, to := pathing.GridCoord{X: p.start.X, Y: p.start.Y}, pathing.GridCoord{X: p.goal.X, Y: p.goal.Y}
-	layer := pathing.MakeGridLayer([8]uint8{1})
-
-	return search{
-		name: "pathing",
-		length: func() int {
-			result := finder.BuildPath(g, from, to, layer)
-			return result.Steps.Len() + 1
-		},
-		find: func() []image.Point {
-			result := finder.BuildPath(g, from, to, layer)
-			points := []image.Point{p.start}
-			for result.Steps.HasNext() {
-				points = append(points, points[len(points)-1].Add(pathingSteps[result.Steps.Next()]))
-			}
-
-			return points
-		},
-	}
-}
-
-var pathingSteps = [4]image.Point{pathing.DirRight: {1, 0}, pathing.DirDown: {0, 1}, pathing.DirLeft: {-1, 0}, pathing.DirUp: {0, -1}}
+var quasilyteSteps = [4]image.Point{quasilyte.DirRight: {1, 0}, quasilyte.DirDown: {0, 1}, quasilyte.DirLeft: {-1, 0}, quasilyte.DirUp: {0, -1}}

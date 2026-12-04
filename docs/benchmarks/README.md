@@ -1,8 +1,8 @@
 # Benchmarks
 
-grid against the maintained grids and grid pathfinders of Go, on the queries where they answer the
-same question. Every benchmark has a test beside it that checks each library gives grid's answer
-on the same map, so a timing never compares different work.
+`gravitton/grid` against the maintained grids and grid pathfinders of Go, on the queries where they
+answer the same question. Every benchmark has a test beside it that checks each library gives
+`gravitton/grid`'s answer on the same map, so a timing never compares different work.
 
 ```sh
 cd docs/benchmarks
@@ -12,9 +12,9 @@ go run ./tables < bench.txt                                  # the tables, media
 ```
 
 `go run ./tables` writes the tables below and those of the package's README between their
-`benchmarks` markers. This is its own module, so grid gains no dependency. CI runs the agreement
-tests, under the race detector and without the maps of 3072 a side, where s0rg's search takes
-gigabytes; it never compares timings.
+`benchmarks` markers. This is its own module, so `gravitton/grid` gains no dependency. CI runs the
+agreement tests, under the race detector, and never compares timings. On the maps of 3072 a side
+they leave out `s0rg/grid`, whose search takes seconds and gigabytes.
 
 ## Compared
 
@@ -25,8 +25,9 @@ gigabytes; it never compares timings.
 | [quasilyte/pathing](https://github.com/quasilyte/pathing) | 2026         | paths of at most 56 steps               |
 | [s0rg/grid](https://github.com/s0rg/grid)                 | 2025         | paths, neighbors, field of view         |
 
-gruid is the roguelike framework of Harmonist and Boohu, tile and s0rg the other grids of
-awesome-go's game section, and pathing the fastest grid pathfinder of Go.
+`anaseto/gruid` is the roguelike framework of Harmonist and Boohu, `kelindar/tile` and `s0rg/grid`
+the other grids of awesome-go's game section, and `quasilyte/pathing` the fastest grid pathfinder of
+Go.
 
 ## Left out
 
@@ -36,16 +37,16 @@ awesome-go's game section, and pathing the fastest grid pathfinder of Go.
 | [beefsack/go-astar](https://github.com/beefsack/go-astar) | A* over a graph interface, not a grid, and unchanged since 2022.                      |
 | [fzipp/astar](https://github.com/fzipp/astar)             | A* over a graph interface, not a grid, allocating thousands of times a path.          |
 | [fzipp/pathfind](https://github.com/fzipp/pathfind)       | Paths across polygons, not a grid.                                                    |
-| [norendren/go-fov](https://github.com/norendren/go-fov)   | Field of view alone, its algorithm unchanged since 2020; gruid covers it.             |
-| [SolarLune/paths](https://github.com/SolarLune/paths)     | Unchanged since 2023, and the slowest of pathing's own benchmarks.                    |
-| s0rg's `DijkstraMap`                                      | Relaxes the whole map in sweeps until nothing changes, and moves in eight directions. |
+| [norendren/go-fov](https://github.com/norendren/go-fov)   | Field of view alone, its algorithm unchanged since 2020; `anaseto/gruid` covers it.   |
+| [SolarLune/paths](https://github.com/SolarLune/paths)     | Unchanged since 2023, and the slowest of `quasilyte/pathing`'s own benchmarks.        |
+| `s0rg/grid`'s `DijkstraMap`                               | Relaxes the whole map in sweeps until nothing changes, and moves in eight directions. |
 
 ## Inputs
 
-tile moves in four directions alone and holds a `uint32` a cell, so every grid is a `Grid[uint32]`
-under `MovementCardinal`, but under `MovementDiagonal` for the field of view. tile's sides are a
-multiple of three, so its grid is rounded up and the cells past the map are walls. The rows of
-gravitton/grid are the method named, and those of its `Seq` form the iterator beside it.
+`kelindar/tile` moves in four directions alone and holds a `uint32` a cell, so every grid is a
+`Grid[uint32]` under `MovementCardinal`, but under `MovementDiagonal` for the field of view.
+`kelindar/tile`'s sides are a multiple of three, so its grid is rounded up and the cells past the
+map are walls. A `Seq` form row of `gravitton/grid` times the iterator beside its method.
 
 ## Results
 
@@ -56,10 +57,14 @@ is how much longer a call takes than the fastest library's.
 
 ### Paths
 
-A* from corner to corner, every step costing one: gravitton/grid's `PathAStar`, anaseto/gruid's
-`AstarPath`, kelindar/tile's `Path`, and s0rg/grid's `Path` given a step cost of one. Every library
-finds a path of the same length, checked step by step. The benchmark and the test that the libraries
-agree are in [path_test.go](path_test.go).
+A* from corner to corner, every step costing one; every library finds a path of the same length,
+checked step by step. The benchmark and the test that the libraries agree are in
+[path_test.go](path_test.go).
+
+`s0rg/grid` ranks a node by what its callback returns alone, with no estimate of the rest of the
+way, so it is given a step cost of one, a uniform-cost search; the callback of its README returns
+the distance to the goal, which is quicker but not the shortest, as `quasilyte/pathing`'s table
+times it.
 
 #### Open, 300 × 300
 
@@ -109,9 +114,12 @@ A depth-first maze; from corner to corner, along a path of millions of cells.
 
 A* on the five maps of [quasilyte/pathing's own
 benchmarks](https://github.com/quasilyte/pathing/tree/master/_bench), from their start to their
-finish, so its table and these read together. quasilyte/pathing joins here with `AStar.BuildPath`,
-since it builds paths of at most 56 steps. The benchmark and the test that the libraries agree are
-in [path_test.go](path_test.go).
+finish, so its table and these read together. The benchmark and the test that the libraries agree
+are in [path_test.go](path_test.go).
+
+`quasilyte/pathing` joins here alone: it packs a path into a fixed array of steps and a map into
+three bits a cell, and reuses one search state, so it allocates nothing, but caps a path at 56 steps
+and a map at eight kinds of cell.
 
 #### No walls
 
@@ -175,12 +183,12 @@ Tighter walls around the start, in the corner of a map 2050 cells wide and 50 hi
 
 ### Held paths
 
-A path of the short paths above held packed and walked back to its cells: gravitton/grid's
-`Steps.All`, read off `Field.StepsTo` in two bits a step, and quasilyte/pathing's `GridPath`, built
-by `AStar.BuildPath` in two bits a step. A `GridPath` is 16 bytes held by value, at most 56 steps; a
-`Steps` holds any length in a header of 72 bytes and a word of 8 per 32 steps. Both walks give a
-path as long as A*'s, checked step by step. The benchmark and the test that the libraries agree are
-in [steps_test.go](steps_test.go).
+A path of the short paths above, held packed and walked back to its cells; both walks give a path as
+long as A*'s, checked step by step. The benchmark and the test that the libraries agree are in
+[steps_test.go](steps_test.go).
+
+Both hold two bits a step. `quasilyte/pathing`'s path is 16 bytes held by value, at most 56 steps;
+`gravitton/grid`'s holds any length in a header of 72 bytes and a word of 8 bytes per 32 steps.
 
 #### No walls
 
@@ -229,10 +237,11 @@ Tighter walls around the start, in the corner of a map 2050 cells wide and 50 hi
 
 ### Neighbors
 
-The four neighbors of every cell of the open map of 300 × 300: gravitton/grid's `Neighbors` and
-`NeighborsSeq`, anaseto/gruid's `Neighbors.Cardinal`, kelindar/tile's `Neighbors` and s0rg/grid's
-`Neighbours`. The benchmark and the test that the libraries agree are in
-[neighbors_test.go](neighbors_test.go).
+The four neighbors of every cell of the open map of 300 × 300, one call a cell. The benchmark and
+the test that the libraries agree are in [neighbors_test.go](neighbors_test.go).
+
+`anaseto/gruid` returns a slice it reuses; `gravitton/grid` allocates the slice it returns, and its
+`Seq` form allocates nothing.
 
 | Library                    |       Time | vs fastest |  Memory | Allocations |
 |----------------------------|-----------:|-----------:|--------:|------------:|
@@ -244,10 +253,15 @@ The four neighbors of every cell of the open map of 300 × 300: gravitton/grid's
 
 ### Field of view
 
-The cells in sight within 16 steps of the center, every grid moving in eight directions:
-gravitton/grid's `FieldOfView` and `FieldOfViewSeq`, anaseto/gruid's `SSCVisionMap` and s0rg/grid's
-`CastShadow`. The benchmark and the test that the libraries agree are in
-[fieldofview_test.go](fieldofview_test.go).
+The cells in sight within 16 steps of the center, every grid moving in eight directions. The
+benchmark and the test that the libraries agree are in [fieldofview_test.go](fieldofview_test.go).
+
+`anaseto/gruid` walks only what is in sight, so it is fastest where little is seen, as in the maze,
+where it also sees a few cells past the corners of a corridor, walls and open ground, that
+`gravitton/grid` does not. `s0rg/grid` limits a cell by its depth in its octant plus its Euclidean
+distance, so it is given twice the radius, which sees every cell within the radius and none past it
+on either axis. In the maze each library follows its own rule of sight past a corner, so the test
+checks the open map alone.
 
 #### Open, 300 × 300
 
@@ -273,9 +287,11 @@ A depth-first maze, its passages on the even indices; from corner to corner.
 
 ### Fields
 
-The number of steps from the top-left corner to every cell: gravitton/grid's `FieldBreadthFirst` and
-anaseto/gruid's `BreadthFirstMap`, which agree cell for cell. The benchmark and the test that the
-libraries agree are in [field_test.go](field_test.go).
+The number of steps from the top-left corner to every cell, checked cell for cell. The benchmark and
+the test that the libraries agree are in [field_test.go](field_test.go).
+
+`anaseto/gruid`'s map covers the whole map, built once and reused; `gravitton/grid` builds a field
+for each call.
 
 #### Open, 300 × 300
 
@@ -297,8 +313,7 @@ A depth-first maze, its passages on the even indices; from corner to corner.
 
 ### Reachable cells
 
-The cells within 16 steps of the center and the steps to each: gravitton/grid's `Reachable` and
-anaseto/gruid's `BreadthFirstMap` given a maximal cost. The benchmark and the test that the
+The cells within 16 steps of the center and the steps to each. The benchmark and the test that the
 libraries agree are in [field_test.go](field_test.go).
 
 #### Open, 300 × 300
@@ -320,28 +335,3 @@ A depth-first maze, its passages on the even indices; from corner to corner.
 | anaseto/gruid  |      10 µs |        11× | **96 B** |       **1** |
 
 <!-- /benchmarks -->
-
-## Reading them
-
-- **Paths.** grid's field of a search is sized at first by the distance to the goal, which from
-  corner to corner is the whole grid, so it takes the memory of the whole map where it walks a
-  band along the diagonal. tile keeps a hash map of what it reached, and gruid a node a cell of
-  the map, built once and reused. s0rg's `Path` ranks a node by the sum of what its callback
-  returns, with no guess of the rest of the way, so a shortest path asks for a step costing one,
-  a uniform-cost search; its README's callback returns the distance to the goal, which is quicker
-  and not the shortest, as pathing's table times it. s0rg's path holds the zero point in place of
-  its start, so the test puts the start back.
-- **Short paths.** pathing allocates nothing: it packs a path into a fixed array of steps and a
-  map into three bits a cell, and reuses one search state, which caps a path at 56 steps and a
-  map at eight kinds of cell.
-- **Neighbors** is one call a cell in every library. grid's `Neighbors` allocates the slice it
-  returns, and gruid returns a slice it reuses.
-- **Field of view.** gruid's symmetric shadowcasting sees the cells grid sees on the open map, and
-  in the maze those and a few walls at the corners of a corridor. It walks only what is in sight,
-  where grid asks about every cell within the radius, so gruid is fastest where little is seen.
-  s0rg's distance limit is the depth of a cell in its octant plus its Euclidean distance, so it is
-  given twice the radius, which sees every cell within the radius and none past it on either
-  axis. grid's `FieldOfViewSeq` traces a line to every cell once `blocked` is given, where
-  `FieldOfView` asks about every cell once and traces nothing when none is refused.
-- **Fields.** gruid's breadth-first map is a slice of the whole map, built once and reused; grid's
-  field is built for each call, in chunks of what it reaches.
