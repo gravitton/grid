@@ -8,7 +8,7 @@ require (
 	codeberg.org/anaseto/gruid v0.28.0
 	github.com/gravitton/assert v1.9.0
 	github.com/gravitton/geometry v1.24.0
-	github.com/gravitton/grid v1.6.1
+	github.com/gravitton/grid v1.7.0
 	github.com/kelindar/tile v1.7.0
 	github.com/quasilyte/pathing v0.0.0-20261120191605-03efcfa96494
 	github.com/s0rg/grid v1.4.7
