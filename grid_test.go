@@ -493,14 +493,14 @@ func FuzzGrid_IndexAt(f *testing.F) {
 		if max(column, -column, row, -row) > 1000 {
 			t.Skip()
 		}
-		if !(width >= 0.01 && width <= 1000 && height >= 0.01 && height <= 1000) {
+		if width < 0.01 || width > 1000 || height < 0.01 || height > 1000 || math.IsNaN(width) || math.IsNaN(height) {
 			t.Skip()
 		}
-		if !(math.Abs(x) <= 1e6 && math.Abs(y) <= 1e6) {
+		if math.Abs(x) > 1e6 || math.Abs(y) > 1e6 || math.IsNaN(x) || math.IsNaN(y) {
 			t.Skip()
 		}
 
-		if !(math.Abs(across) <= 1 && math.Abs(down) <= 1) {
+		if math.Abs(across) > 1 || math.Abs(down) > 1 || math.IsNaN(across) || math.IsNaN(down) {
 			t.Skip()
 		}
 
