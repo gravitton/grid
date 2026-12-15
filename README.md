@@ -799,7 +799,7 @@ Tighter walls around the start, in the corner of a map 2050 cells wide and 50 hi
 
 ## Resources
 
-- [Go libraries for 2D games: geometry, hexagon and grid][link-post-libraries]
+- [What a 2D game needs in Go][link-post-libraries]
 
 ## Credits
 
