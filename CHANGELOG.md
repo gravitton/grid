@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `Grid.Snapshot`, which passes the values of the cells and the layout, a pointer at a time, to a function that hashes, captures or restores them
 
 ### Changed
-- Require `geometry` v1.26.0
+- Require `geometry` v1.27.0
 
 ## [v1.7.0](https://github.com/gravitton/grid/compare/v1.6.1...v1.7.0) (2026-12-03)
 
