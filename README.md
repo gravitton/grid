@@ -581,6 +581,8 @@ data, err := json.Marshal(g) // {"k":"Rect","m":"Cardinal","c":{"w":20,"h":20},"
 
 var loaded grid.Grid[Tile]
 err = json.Unmarshal(data, &loaded) // the same grid; what no constructor builds is an error
+
+g.Snapshot(visit) // a pointer to the values, then to the layout, to hash, capture or restore them
 ```
 
 ### Squares

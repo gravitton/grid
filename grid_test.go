@@ -7,6 +7,7 @@ import (
 	"iter"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -3387,6 +3388,45 @@ func FuzzGrid_JSON(f *testing.F) {
 	})
 }
 
+func TestGrid_Snapshot(t *testing.T) {
+	t.Run("a restore gives back the values and the layout", func(t *testing.T) {
+		for name, g := range kindGrids(geom.Sz(4, 3), geom.Sz(32.0, 32.0), geom.Pt(8.0, 4.0)) {
+			scatterHeights(g)
+			want := g.Clone()
+			taken := &capture{}
+			g.Snapshot(taken.Visit)
+			g.Fill(9)
+			g.MoveTo(geom.Pt(-50.0, 70.0))
+			g.Rescale(geom.Sz(10.0, 12.0))
+			taken.rewind()
+			g.Snapshot(taken.Visit)
+
+			assert.True(t, taken.isWhole(), name+": ")
+			assert.Equal(t, g.Bounds(), want.Bounds(), name+": ")
+			assert.Equal(t, g.CellScale(), want.CellScale(), name+": ")
+			for cell := range want.All() {
+				restored := g.Cell(cell.Index())
+				assert.Equal(t, *restored.Value(), *cell.Value(), name+" at "+cell.Index().String()+": ")
+				assert.Equal(t, restored.Center(), cell.Center(), name+" at "+cell.Index().String()+": ")
+			}
+		}
+	})
+	t.Run("grids made by the same calls pass the same values", func(t *testing.T) {
+		first, second := &capture{}, &capture{}
+		NewHexFlatTop[int](geom.Sz(4, 3), geom.Sz(32.0, 32.0)).Snapshot(first.Visit)
+		NewHexFlatTop[int](geom.Sz(4, 3), geom.Sz(32.0, 32.0)).Snapshot(second.Visit)
+
+		assert.Equal(t, first.values, second.values)
+	})
+	t.Run("allocates nothing", func(t *testing.T) {
+		g := NewRect[int](geom.Sz(4, 3), geom.Sz(32.0, 32.0))
+
+		assert.Allocates(t, func() {
+			g.Snapshot(discard)
+		}, 0)
+	})
+}
+
 func ExampleGrid_Cell() {
 	type tile struct {
 		Walkable bool
@@ -4248,6 +4288,71 @@ func scatterHeights(g *Grid[int]) {
 	for cell := range g.All() {
 		cell.Set((cell.Index().X*3 + cell.Index().Y*7) % 4)
 	}
+}
+
+// capture records a copy of every value it is given, or, rewound, puts the values back in the
+// order recorded, a slice in the memory it has where it has room.
+type capture struct {
+	// values is the copies recorded, a slice in memory of its own.
+	values []any
+	// restoring reports whether the capture was rewound, to put the values back.
+	restoring bool
+	// next is the index of the value to put back next.
+	next int
+	// failed reports whether a restore was given a value of another type than recorded next.
+	failed bool
+}
+
+func (c *capture) Visit(pointer any) {
+	target := reflect.ValueOf(pointer).Elem()
+	if !c.restoring {
+		c.values = append(c.values, copyOf(target))
+		return
+	}
+
+	if c.failed || c.next == len(c.values) || reflect.TypeOf(c.values[c.next]) != target.Type() {
+		c.failed = true
+		return
+	}
+
+	recorded := reflect.ValueOf(c.values[c.next])
+	c.next++
+	if target.Kind() != reflect.Slice {
+		target.Set(recorded)
+		return
+	}
+
+	if recorded.Len() > target.Cap() {
+		target.Set(reflect.MakeSlice(target.Type(), recorded.Len(), recorded.Len()))
+	}
+	target.SetLen(recorded.Len())
+	reflect.Copy(target, recorded)
+}
+
+// rewind makes the capture put back what it recorded, from the first value.
+func (c *capture) rewind() {
+	c.restoring, c.next, c.failed = true, 0, false
+}
+
+// isWhole reports whether a restore put back every value recorded, and no other.
+func (c *capture) isWhole() bool {
+	return !c.failed && c.next == len(c.values)
+}
+
+// copyOf returns a copy of the value, a slice in memory of its own.
+func copyOf(value reflect.Value) any {
+	if value.Kind() != reflect.Slice {
+		return value.Interface()
+	}
+
+	copied := reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+	reflect.Copy(copied, value)
+
+	return copied.Interface()
+}
+
+// discard keeps nothing of the value it is given.
+func discard(any) {
 }
 
 var (

@@ -1480,3 +1480,14 @@ func (g *Grid[T]) UnmarshalJSON(data []byte) error {
 
 	return nil
 }
+
+// Snapshot passes the state of the grid to visit, a pointer to one value at a time, to hash it,
+// capture it, or restore a capture into it before visit returns: the values of its cells, then its
+// layout, which MoveTo and Rescale change. Each is plain data or a slice of plain data: booleans,
+// numbers, and arrays and structs of them, with no pointer, slice, string, map, interface, channel
+// or function within, so visit may panic for a T that is not plain data. A capture is restored
+// into the grid it was taken from: one of another leaves this grid in no state to rely on.
+func (g *Grid[T]) Snapshot(visit func(pointer any)) {
+	g.cells.Snapshot(visit)
+	visit(&g.layout)
+}
