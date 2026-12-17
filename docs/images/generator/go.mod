@@ -8,6 +8,6 @@ require (
 	github.com/gravitton/hexagon v1.9.2
 )
 
-require github.com/gravitton/container v1.1.1 // indirect
+require github.com/gravitton/container v1.2.0 // indirect
 
 replace github.com/gravitton/grid => ../../..
