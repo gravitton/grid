@@ -63,6 +63,16 @@
 // drawn; the cell scale a constructor takes is the size of a square or a diamond and the
 // circumradius per axis of a hexagon.
 //
+// # Snapshots
+//
+// [Grid.Snapshot] passes the state of a grid to a function, a pointer to one value at a time in a
+// fixed order, to hash it, capture it, or restore a capture into it before the function returns,
+// a slice with its length. Each is plain data or a slice of plain data: booleans, numbers, and
+// arrays and structs of them, with no pointer, slice, string, map, interface, channel or function
+// within. The function may panic for a value of a cell that is not plain data. A capture is
+// restored into a grid of the same size and kind of cell and neighbor rule: one of another
+// leaves the grid in no state to rely on.
+//
 // # Allocations
 //
 // A slice or region result is allocated once, at its final size, but for those that make room

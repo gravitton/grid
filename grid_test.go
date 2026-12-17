@@ -4351,11 +4351,11 @@ func copyOf(value reflect.Value) any {
 	return copied.Interface()
 }
 
-// discard keeps nothing of the value it is given.
-func discard(any) {
-}
-
 var (
+	// discard keeps nothing of the value it is given, held in a variable so the compiler cannot
+	// see through a call of it.
+	discard = func(any) {}
+
 	sinkRegion    Region
 	sinkRegions   []Region
 	sinkPoints    []Index
