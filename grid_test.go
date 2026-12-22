@@ -1753,7 +1753,6 @@ func FuzzGrid_Range(f *testing.F) {
 		}
 
 		assertRegion(t, everything, Reg(within...))
-		assert.Equal(t, cap(g.Spiral(index, radius)), everything.Len())
 	})
 }
 
@@ -1900,22 +1899,30 @@ func TestGrid_Spiral(t *testing.T) {
 			assert.Equal(t, g.Spiral(center, 3)[0], center, name+": ")
 		}
 	})
-	t.Run("is the rings in turn, outward", func(t *testing.T) {
+	t.Run("every step is one the grid allows, across an edge", func(t *testing.T) {
 		for name, g := range grids {
-			for _, index := range []Index{center, geom.Pt(0, 0), geom.Pt(10, 3)} {
-				var expected []Index
-				for radius := range 5 {
-					expected = slices.AppendSeq(expected, g.RingSeq(index, radius))
-				}
+			stepped := g
+			if name == "diagonal" {
+				stepped = grids["cardinal"]
+			}
 
-				assert.Equal(t, g.Spiral(index, 4), expected, name+" at "+index.String()+": ")
+			spiral := g.Spiral(center, 5)
+			for i := 1; i < len(spiral); i++ {
+				assert.Equal(t, stepped.Distance(spiral[i-1], spiral[i]), 1, name+" at "+spiral[i].String()+": ")
 			}
 		}
 	})
-	t.Run("holds the cells of the range", func(t *testing.T) {
+	t.Run("holds the cells of the range, the diagonal one on squares", func(t *testing.T) {
 		for name, g := range grids {
+			ranged := g
+			if name == "cardinal" {
+				ranged = grids["diagonal"]
+			}
+
 			for _, index := range []Index{center, geom.Pt(0, 0), geom.Pt(10, 3)} {
-				assertRegion(t, Reg(g.Spiral(index, 4)...), g.Range(index, 4), name+" at "+index.String()+": ")
+				for radius := range 5 {
+					assertRegion(t, Reg(g.Spiral(index, radius)...), ranged.Range(index, radius), name+" at "+index.String()+": ")
+				}
 			}
 		}
 	})
@@ -1960,6 +1967,25 @@ func BenchmarkGrid_Spiral(b *testing.B) {
 			}
 		})
 	}
+}
+
+func FuzzGrid_Spiral(f *testing.F) {
+	for kind := range uint8(7) {
+		f.Add(kind, uint8(8), uint8(8), uint8(6), uint8(6), uint8(3))
+		f.Add(kind, uint8(9), uint8(3), uint8(0), uint8(1), uint8(4))
+	}
+
+	f.Fuzz(func(t *testing.T, kind, width, height, x, y, reach uint8) {
+		g := fuzzGrid(kind, width, height)
+		index, radius := fuzzIndex(g, x, y), int(reach%6)
+		spiral := g.Spiral(index, radius)
+
+		assert.Equal(t, cap(spiral), len(spiral))
+		assert.Equal(t, Reg(spiral...).Len(), len(spiral))
+		for cell := range g.Range(index, radius).All() {
+			assert.Contains(t, spiral, cell)
+		}
+	})
 }
 
 func TestGrid_SpiralSeq(t *testing.T) {
@@ -3560,7 +3586,7 @@ func ExampleGrid_Ring() {
 	// Output:
 	// [(2,2) (1,2) (0,2) (0,1) (1,0) (2,1)]
 	// [(3,2) (2,3) (1,3) (0,3) (0,0) (2,0) (3,0) (3,1)]
-	// [(1,1) (2,2) (1,2) (0,2) (0,1) (1,0) (2,1)]
+	// [(1,1) (1,2) (0,2) (0,1) (1,0) (2,1) (2,2)]
 	// [(0,0) (1,0) (2,1) (3,1) (4,2)]
 }
 

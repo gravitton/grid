@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased](https://github.com/gravitton/grid/compare/v1.8.0...main)
 
+### Changed
+- **breaking** `Square.Spiral` and `SpiralSeq` take no movement and walk one line of cardinal steps, in square rings, so either movement can follow it; it holds the indices of the diagonal `Range`, and for the nearest first by cardinal steps walk `Ring` by growing radius
+- **breaking** `Grid.Spiral`, `SpiralSeq` and `Cell.Spiral` follow it on every grid of squares, so on one with `MovementCardinal` they hold more than `Range`, and on hexagonal grids each hex is a neighbor of the one before. `Ring` and `FieldOfView` keep their order
+- Require `hexagon` v1.10.0
+
 ## [v1.8.0](https://github.com/gravitton/grid/compare/v1.7.0...v1.8.0) (2026-12-17)
 
 ### Added

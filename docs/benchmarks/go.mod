@@ -16,7 +16,7 @@ require (
 
 require (
 	github.com/gravitton/container v1.2.0 // indirect
-	github.com/gravitton/hexagon v1.9.2 // indirect
+	github.com/gravitton/hexagon v1.10.0 // indirect
 	github.com/kelindar/intmap v1.5.0 // indirect
 	github.com/kelindar/iostream v1.4.0 // indirect
 	github.com/s0rg/array2d v1.1.2 // indirect

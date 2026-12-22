@@ -112,14 +112,14 @@ Under `MovementCardinal` a square exactly on a diagonal takes the horizontal dir
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-traversal-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-traversal-light.svg">
-  <img alt="A filled cardinal range of radius 2, the diagonal ring of radius 2 numbered in order, the cardinal spiral of radius 2 numbered from the center outward, and a cardinal line between two squares" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-traversal-light.svg">
+  <img alt="A filled cardinal range of radius 2, the diagonal ring of radius 2 numbered in order, the spiral of radius 2 numbered from the center outward, and a cardinal line between two squares" src="https://raw.githubusercontent.com/gravitton/grid/refs/heads/main/docs/images/square-traversal-light.svg">
 </picture>
 </p>
 
 ```go
 s.Range(2, grid.MovementCardinal)  // the 13 squares within two steps, a diamond; a square of 25 with MovementDiagonal
 s.Ring(2, grid.MovementDiagonal)   // the 16 at exactly two steps, in order around
-s.Spiral(2, grid.MovementCardinal) // the squares of Range, nearest first
+s.Spiral(2)                        // the 25 squares around s as one line of cardinal steps outward
 
 a := grid.Sq(-3, 2)
 a.LineTo(geom.Pt(3, -1), grid.MovementCardinal) // the 10 squares from a to (3,-1), each a neighbor of the one before
@@ -131,12 +131,15 @@ a.LineTo(geom.Pt(3, -1), grid.MovementCardinal) // the 10 squares from a to (3,-
 Each of them has a `Seq` form that walks the squares without a buffer:
 
 ```go
-for near := range s.SpiralSeq(5, grid.MovementCardinal) { // nearest first, stops at the break
+for near := range s.SpiralSeq(5) { // ring by square ring, stops at the break
 	if occupied[near] {
 		break
 	}
 }
 ```
+
+A spiral is nearest first by the steps of `MovementDiagonal`. By those of `MovementCardinal` a corner
+is farther than the rest of its ring, so walk `RingSeq` by growing radius for that order.
 
 To reuse a buffer, collect the `Seq` form with the standard library's `slices.AppendSeq`: it
 works with every one of them and allocates nothing once the buffer has room.
@@ -316,7 +319,7 @@ s.FieldOfView(4, grid.MovementDiagonal, walls) // 62 of 81
 s.FieldOfViewSector(4, geom.DirectionUp, 2, grid.MovementDiagonal, walls) // the 16 seen of the 24 of the sector; also FieldOfViewSectorSeq
 ```
 
-`FieldOfView` gives the squares of `Spiral(radius)` that `HasLineOfSight` sees, in that order, and
+`FieldOfView` gives the squares of `Range` that `HasLineOfSight` sees, ring by ring in the order of `Ring`, and
 `FieldOfViewSector` those of `Sector`. Each asks `blocked` about a square at most once, the first
 time a line passes it, where a line to every square would ask about the near ones again and again.
 `blocked` is a `func(grid.Index) bool`: `slices.Contains` on a short list of walls is enough on a

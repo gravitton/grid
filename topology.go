@@ -152,6 +152,16 @@ func (t *topology) rangeLenIn(index Index, radius int, size geom.Size[int]) int 
 	return count
 }
 
+// spiralLenIn returns the number of indices of the spiral around index that lie in a grid of the
+// given size, what walkSpiral yields there: on squares, those of the square radius reaches.
+func (t *topology) spiralLenIn(index Index, radius int, size geom.Size[int]) int {
+	if t.isHex() {
+		return t.rangeLenIn(index, radius, size)
+	}
+
+	return spanLen(index.X-radius, index.X+radius, size.Width) * spanLen(index.Y-radius, index.Y+radius, size.Height)
+}
+
 // hexRangeLenIn is rangeLenIn for hexagonal cells. The hexes within radius of one axial step
 // along the axis of the parity form a run of one column, or of one row, of the offset system.
 func (t *topology) hexRangeLenIn(index Index, radius int, size geom.Size[int]) int {
@@ -256,8 +266,8 @@ func (t *topology) walkRing(index Index, radius int, yield func(Index) bool) boo
 	return Square(index).ring(radius, t.movement, yield)
 }
 
-// walkSpiral yields every index within radius of index, inside a grid or not, ring by ring
-// outward from it, and reports whether it yielded them all.
+// walkSpiral yields the line of steps outward from index to radius, inside a grid or not, each a
+// neighbor across an edge of the one before, and reports whether it yielded them all.
 func (t *topology) walkSpiral(index Index, radius int, yield func(Index) bool) bool {
 	if t.isHex() {
 		for candidate := range t.system.From(index).SpiralSeq(radius) {
@@ -269,7 +279,7 @@ func (t *topology) walkSpiral(index Index, radius int, yield func(Index) bool) b
 		return true
 	}
 
-	return Square(index).spiral(radius, t.movement, yield)
+	return Square(index).spiral(radius, yield)
 }
 
 // walkLine yields the indices of the straight line from one index to another, both included,

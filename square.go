@@ -44,7 +44,7 @@ func ParseSquare(s string) (Square, error) {
 	return Square(point), nil
 }
 
-// RangeLen returns the length of Square.Range and Square.Spiral for the radius under the movement
+// RangeLen returns the length of Square.Range for the radius under the movement
 // (1+2r(r+1) cardinal, (2r+1)² diagonal), one for a movement outside the constants and zero
 // for a negative radius.
 func RangeLen(radius int, movement Movement) int {
@@ -319,30 +319,56 @@ func (s Square) ring(radius int, movement Movement, yield func(Index) bool) bool
 	return true
 }
 
-// Spiral returns the indices of Range ring by ring outward from s, each in the order of Ring.
-// It returns nil for a negative radius.
-func (s Square) Spiral(radius int, movement Movement) []Index {
-	size := RangeLen(radius, movement)
+// Spiral returns the indices within radius of s along both axes as one line of steps, each an edge
+// neighbor of the one before: s, then square ring by square ring outward from the index to the
+// right, by increasing angle. It holds the indices of the diagonal Range, so by the steps of the
+// cardinal movement it is not nearest first. It returns nil for a negative radius.
+func (s Square) Spiral(radius int) []Index {
 	if radius < 0 {
 		return nil
 	}
 
-	return slices.AppendSeq(make([]Index, 0, size), s.SpiralSeq(radius, movement))
+	return slices.AppendSeq(make([]Index, 0, RangeLen(radius, MovementDiagonal)), s.SpiralSeq(radius))
 }
 
 // SpiralSeq returns an iterator over the indices of Spiral, in the same order.
-func (s Square) SpiralSeq(radius int, movement Movement) iter.Seq[Index] {
+func (s Square) SpiralSeq(radius int) iter.Seq[Index] {
 	return func(yield func(Index) bool) {
-		s.spiral(radius, movement, yield)
+		s.spiral(radius, yield)
 	}
 }
 
-// spiral yields the rings from zero to radius steps in turn and reports whether it yielded them
-// all.
-func (s Square) spiral(radius int, movement Movement, yield func(Index) bool) bool {
-	for distance := 0; distance <= radius; distance++ {
-		if !s.ring(distance, movement, yield) {
-			return false
+// spiral yields the indices of Spiral and reports whether it yielded them all. Every ring is
+// entered by a step to the right from the up-right corner of the one before, and ends on its own.
+func (s Square) spiral(radius int, yield func(Index) bool) bool {
+	if radius < 0 {
+		return true
+	}
+
+	at := s.Point()
+	if !yield(at) {
+		return false
+	}
+
+	for distance := 1; distance <= radius; distance++ {
+		side := 2 * distance
+		for _, run := range [...]struct {
+			direction geom.Direction
+			steps     int
+		}{
+			{geom.DirectionRight, 1},
+			{geom.DirectionDown, side - 1},
+			{geom.DirectionLeft, side},
+			{geom.DirectionUp, side},
+			{geom.DirectionRight, side},
+		} {
+			step := run.direction.Offset[int]()
+			for range run.steps {
+				at = at.Add(step)
+				if !yield(at) {
+					return false
+				}
+			}
 		}
 	}
 
@@ -634,9 +660,9 @@ func (s Square) HasLineOfSight(target Index, blocked func(Index) bool) bool {
 	return blocked == nil || s.hasLineOfSight(target, blocked)
 }
 
-// FieldOfView returns the indices of Spiral that HasLineOfSight sees past the indices blocked
-// reports, in that order, asking it about each index at most once. It returns nil for a negative
-// radius.
+// FieldOfView returns the indices of Range that HasLineOfSight sees past the indices blocked
+// reports, ring by ring outward in the order of Ring, asking it about each index at most once. It
+// returns nil for a negative radius.
 func (s Square) FieldOfView(radius int, movement Movement, blocked func(Index) bool) []Index {
 	if radius < 0 {
 		return nil
@@ -671,13 +697,19 @@ func (s Square) FieldOfViewSectorSeq(radius int, direction geom.Direction, turns
 	}
 }
 
-// fieldOfView yields the indices of Spiral s sees as it walks them, asking about an index the
+// fieldOfView yields the indices of FieldOfView as it walks them, asking about an index the
 // first time a line passes it, and reports whether it yielded them all. Until a ring holds a
 // refusal it asks about the ring whole and traces no line to it, since a line asks about no square
 // beyond the ring of its end.
 func (s Square) fieldOfView(radius int, movement Movement, blocked func(Index) bool, yield func(Index) bool) bool {
 	if blocked == nil {
-		return s.spiral(radius, movement, yield)
+		for distance := 0; distance <= radius; distance++ {
+			if !s.ring(distance, movement, yield) {
+				return false
+			}
+		}
+
+		return true
 	}
 	if radius < 0 || !yield(s.Point()) {
 		return radius < 0

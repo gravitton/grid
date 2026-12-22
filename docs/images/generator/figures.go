@@ -692,8 +692,8 @@ func squareTraversal(t theme) []*panel {
 	ring.cell(s.Point(), t.accent)
 	ring.label(s.Point(), "s", t.onAccent)
 
-	spiral := view(t, s, 3, medium.square, "s.Spiral(2, MovementCardinal)")
-	outward := s.Spiral(2, grid.MovementCardinal)
+	spiral := view(t, s, 3, medium.square, "s.Spiral(2)")
+	outward := s.Spiral(2)
 	spiral.cells(outward, t.accentSoft)
 	spiral.path(outward, t.accent)
 	for i, index := range outward {

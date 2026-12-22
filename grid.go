@@ -729,14 +729,18 @@ func (g *Grid[T]) hasRing(index Index, radius int) bool {
 	return radius >= 0 && g.Contains(index) && g.clampRadius(index, radius) == radius
 }
 
-// Spiral returns the indices within radius of the index that lie in the grid, ring by ring
-// outward in the order of Ring. It returns nil for a negative radius.
+// Spiral returns the indices around the index that lie in the grid as one line of steps, each a
+// neighbor across an edge of the one before unless the line left the grid between them: the index,
+// then ring by ring outward to radius, by increasing angle. The rings are those of Ring on
+// hexagonal grids, and squares on the others whatever the movement, so on a grid with
+// MovementCardinal it holds more than Range and is not nearest first. It returns nil for a negative
+// radius.
 func (g *Grid[T]) Spiral(index Index, radius int) []Index {
 	if radius < 0 || !g.Contains(index) {
 		return nil
 	}
 
-	size := g.topology.rangeLenIn(index, g.clampRadius(index, radius), g.Size())
+	size := g.topology.spiralLenIn(index, g.clampSpiral(index, radius), g.Size())
 
 	return slices.AppendSeq(make([]Index, 0, size), g.SpiralSeq(index, radius))
 }
@@ -754,9 +758,21 @@ func (g *Grid[T]) walkSpiral(index Index, radius int, yield func(Index) bool) bo
 		return true
 	}
 
-	return g.topology.walkSpiral(index, g.clampRadius(index, radius), func(found Index) bool {
+	return g.topology.walkSpiral(index, g.clampSpiral(index, radius), func(found Index) bool {
 		return !g.Contains(found) || yield(found)
 	})
+}
+
+// clampSpiral returns the radius cut to the last ring of the spiral around the index that reaches
+// the grid.
+func (g *Grid[T]) clampSpiral(index Index, radius int) int {
+	if g.topology.isHex() {
+		return g.clampRadius(index, radius)
+	}
+
+	x, y := index.XY()
+
+	return min(radius, max(x, y, g.Width()-1-x, g.Height()-1-y))
 }
 
 // Border returns the indices of the region with a neighbor outside it: its outline, around a

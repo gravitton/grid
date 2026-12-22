@@ -367,7 +367,7 @@ A ring, a spiral and a line walk the grid in its own indices, on every layout. O
 
 ```go
 g.Ring(c, 2)   // the 16 cells exactly two steps away, by increasing angle from the right
-g.Spiral(c, 2) // the 25 cells of Range, nearest first, ring by ring
+g.Spiral(c, 2) // the 25 cells of Range as one line of steps outward, each across an edge
 
 a, b := geom.Pt(0, 5), geom.Pt(6, 1)
 g.Line(a, b) // the 7 cells from a to b, each a neighbor of the last; 11 with MovementCardinal
@@ -384,6 +384,10 @@ for index := range g.SpiralSeq(c, 5) { // nearest first, stops at the break
 	}
 }
 ```
+
+Every step of a spiral is one the grid allows, so on squares it goes ring by square ring under either
+movement. With `MovementCardinal` that is not nearest first, since a corner is farther than its ring:
+walk `RingSeq` by growing radius there.
 
 To reuse a buffer, collect a `Seq` form with the standard library's `slices.AppendSeq`.
 
