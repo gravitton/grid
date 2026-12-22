@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 
-## [Unreleased](https://github.com/gravitton/grid/compare/v1.8.0...main)
+## [Unreleased](https://github.com/gravitton/grid/compare/v1.9.0...main)
+
+## [v1.9.0](https://github.com/gravitton/grid/compare/v1.8.0...v1.9.0) (2026-12-22)
 
 ### Changed
 - **breaking** `Square.Spiral` and `SpiralSeq` take no movement and walk one line of cardinal steps, in square rings, so either movement can follow it; it holds the indices of the diagonal `Range`, and for the nearest first by cardinal steps walk `Ring` by growing radius
