@@ -1,61 +1,85 @@
 package main
 
 import (
-	"fmt"
-	"iter"
+	"math"
 
+	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/grid"
 )
 
+const (
+	heroCell  = 19.5
+	heroReach = 56.0
+)
+
 var heroMap = []string{
-	"...............",
-	"..#.....#......",
-	"..#.....#....G.",
-	"..#..~~.#......",
-	"....S~~........",
-	"..#..~~...##...",
-	"..#.......#....",
-	"..........#....",
-	"...............",
+	"...........................#....................",
+	"...........................#....................",
+	"...........................#....................",
+	"..............#####........#...........G........",
+	".....#............#........#....................",
+	".....#............#........#.......#............",
+	".....#............#........#.......#............",
+	".....#............#........#.......#............",
+	".....#......S.....#........#.......#............",
+	".....#............#........#####...#............",
+	".....#............#................#............",
+	"..................#................#............",
+	"..................#................#............",
+	"..................#................#............",
+	"..................#................#............",
 }
 
 func hero(t theme) []*panel {
-	panels := make([]*panel, 0, 3)
-	for _, l := range []layout{
-		{"NewRect", cardinal, 17},
-		{"NewIsometric", isometric(grid.MovementCardinal), 28},
-		{"NewHexPointyTop", hexPointyTop, 17},
-	} {
-		g, m := paint(l.build, l.width, heroMap...)
-		p := newPanel(t, g, "grid."+l.name)
-		visible, path := p.explore(g.All(), m.at('S'), m.at('G'), 6)
-		p.note = fmt.Sprintf("sees %d, path of %d at %g", visible.Len(), len(path), total(g, path))
-		panels = append(panels, p)
-	}
+	g, found := paint(rect(grid.MovementDiagonal), heroCell, heroMap...)
+	start, goal := found.at('S'), found.at('G')
+	field := g.Field(start, walkable, func(current, next grid.Cell[Tile]) float64 {
+		return stride(g, current.Index(), next.Index())
+	})
 
-	return panels
-}
-
-func (p *panel) explore(cells iter.Seq[grid.Cell[Tile]], scout, goal grid.Index, radius int) (grid.Region, []grid.Index) {
-	visible := p.grid.FieldOfView(scout, radius, opaque)
-	path := p.grid.Path(scout, goal, walkable, cost)
-
-	for cell := range cells {
+	p := newPanel(t, g, "field := g.Field(start, passable, cost), field.PathTo(goal)")
+	p.clip(heroArea())
+	for cell := range g.All() {
 		index := cell.Index()
+		cost, reached := field.CostTo(index)
+		strength := fade(cost, heroReach)
 		switch {
-		case *cell.Value() != ground:
-			p.cell(index, p.terrain(index))
-		case visible.Contains(index):
-			p.cell(index, p.theme.accentSoft)
-		case p.grid.Distance(scout, index) <= radius:
-			p.cell(index, p.theme.shade)
+		case cell.Value().Wall:
+			p.block(index, 0.92, style{fill: t.ink})
+		case !reached || strength == 0:
+			p.block(index, 0.2, style{fill: t.muted, opacity: 0.35})
 		default:
-			p.cell(index, p.theme.cell)
+			opacity := glow(strength)
+			if int(cost/2)%2 == 0 {
+				opacity *= 0.55
+			}
+			p.block(index, 0.25+float64(0.65*strength), style{fill: t.accent, opacity: opacity})
 		}
 	}
-	p.path(path, p.theme.accent)
-	p.cell(scout, p.theme.accent)
-	p.cell(goal, p.theme.cool)
 
-	return visible, path
+	var route []point
+	for _, index := range field.PathTo(goal) {
+		route = append(route, p.center(index))
+	}
+	p.polyline(route, style{stroke: t.page, width: 9})
+	p.polyline(route, style{stroke: t.cool, width: 3.5})
+	p.circle(p.center(goal), 10, style{fill: t.cool})
+	p.block(start, 0.92, style{fill: t.ink})
+
+	return []*panel{p}
+}
+
+func stride(g *grid.Grid[Tile], from, to grid.Index) float64 {
+	if from.X == to.X || from.Y == to.Y {
+		return 1
+	}
+	if g.Cell(geom.Pt(from.X, to.Y)).Value().Wall || g.Cell(geom.Pt(to.X, from.Y)).Value().Wall {
+		return math.Inf(1)
+	}
+
+	return math.Sqrt2
+}
+
+func (p *panel) block(index grid.Index, scale float64, s style) {
+	p.polygon(p.place.Polygon(index).Scale(scale).Polygon().Points, s)
 }
