@@ -664,6 +664,25 @@ on the same side.
 
 Full reference: [pkg.go.dev][link-go-dev-reference].
 
+## Showcase
+
+A lab of the package, live, built on [`gravitton/engine`][link-engine]: a map on square, isometric
+and hexagonal cells, a scout that walks the cheapest path to the cell clicked and lights what it
+sees, and the tiles drawn back to front.
+
+<p align="center">
+<a href="https://gravitton.github.io/engine/showcase/grid/">
+<img alt="A scout walking the cheapest path to its goal over a map of grass, forest and mountains, the cells it sees lit and the rest darkened, on a grid of each layout" src="https://gravitton.github.io/engine/showcase/grid/screencast.gif" width="640">
+</a>
+</p>
+
+[Play it in the browser](https://gravitton.github.io/engine/showcase/grid/), or read
+[its source][link-showcase].
+
+## Resources
+
+- [What a 2D game needs in Go][link-post-libraries]
+
 ## Benchmarks
 
 `gravitton/grid` against [anaseto/gruid](https://codeberg.org/anaseto/gruid),
@@ -803,10 +822,6 @@ Tighter walls around the start, in the corner of a map 2050 cells wide and 50 hi
 
 <!-- /benchmarks -->
 
-## Resources
-
-- [What a 2D game needs in Go][link-post-libraries]
-
 ## Credits
 
 - [Tomáš Novotný](https://github.com/tomas-novotny)
@@ -835,5 +850,7 @@ The MIT License (MIT). Please see [License File][link-licence] for more informat
 [link-awesome-go]:          https://github.com/avelino/awesome-go#game-development
 [link-post-libraries]:      https://gravitton.github.io/blog/posts/gravitton-libraries/
 [link-container]:           https://github.com/gravitton/container
+[link-engine]:              https://github.com/gravitton/engine
 [link-geometry]:            https://github.com/gravitton/geometry
 [link-hexagon]:             https://github.com/gravitton/hexagon
+[link-showcase]:            https://github.com/gravitton/engine/tree/main/examples/showcase/grid#readme
