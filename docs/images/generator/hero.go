@@ -50,7 +50,7 @@ func hero(t theme) []*panel {
 			p.block(index, 0.2, style{fill: t.muted, opacity: 0.35})
 		default:
 			opacity := glow(strength)
-			if int(cost/2)%2 == 0 {
+			if int(cost/2)%2 == 1 {
 				opacity *= 0.55
 			}
 			p.block(index, 0.25+float64(0.65*strength), style{fill: t.accent, opacity: opacity})
