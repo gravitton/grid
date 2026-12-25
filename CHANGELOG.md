@@ -13,6 +13,9 @@ opens with a **Breaking** group. Renames land as a rename; no deprecated alias i
 
 ## [Unreleased](https://github.com/gravitton/grid/compare/v1.9.0...main)
 
+### Changed
+- Require `geometry` v1.28.0
+
 ## [v1.9.0](https://github.com/gravitton/grid/compare/v1.8.0...v1.9.0) (2026-12-22)
 
 ### Changed
